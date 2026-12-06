@@ -45,6 +45,380 @@ function money(amount, currency) {
 // holds no confirmation codes, prices, hosts, flight numbers or exact addresses:
 // those stay in the owner's browser (import the private plan file via ⚙︎).
 const SAMPLE_VERSION = 3;
+// Route after Pipa (proposal, prices are estimates): Noronha → Itacaré → Rio → Lençóis Maranhenses → Amazon → Curitiba → São Paulo
+const PLAN_AFTER_PIPA = [
+ {
+  "id": "p2-flight-nat-fen",
+  "kind": "flight",
+  "from": {
+   "label": "Natal Airport (NAT), Brazil",
+   "lat": -5.7681,
+   "lng": -35.3761
+  },
+  "to": {
+   "label": "Fernando de Noronha Airport (FEN), Brazil",
+   "lat": -3.8549,
+   "lng": -32.4233
+  },
+  "stops": [],
+  "date": "2027-03-12",
+  "time": "",
+  "arrDate": "2027-03-12",
+  "arrTime": "",
+  "airline": "Azul",
+  "status": "idea",
+  "price": "200",
+  "currency": "USD",
+  "url": "https://www.google.com/travel/flights?q=Flights%20from%20NAT%20to%20FEN%20on%202027-03-12%20one%20way",
+  "notes": "Option: Azul, Natal → Noronha (about 1h). Round trip usually $270–500, one way roughly $140–250. Estimate from booking sites (2025–26 prices; 2027 fares not out yet). Pipa → Natal airport is about 1h30 by road."
+ },
+ {
+  "id": "p2-stay-noronha",
+  "kind": "stay",
+  "name": "Fernando de Noronha (diving)",
+  "location": {
+   "label": "Vila dos Remédios, Fernando de Noronha, Brazil",
+   "lat": -3.84,
+   "lng": -32.411
+  },
+  "start": "2027-03-12",
+  "end": "2027-03-15",
+  "status": "idea",
+  "price": "701",
+  "currency": "BRL",
+  "notes": "Price = island fees only: environmental tax (TPA) about R$105.79/day in 2026 → ~R$317 for 3 days, + marine park pass R$384 for foreigners (R$192 for Brazilians), valid 10 days. Pay online before going. Accommodation not included."
+ },
+ {
+  "id": "p2-trip-diving",
+  "kind": "trip",
+  "mode": "tour",
+  "title": "Scuba diving, 2 dives",
+  "from": {
+   "label": "Vila dos Remédios, Fernando de Noronha, Brazil",
+   "lat": -3.84,
+   "lng": -32.411
+  },
+  "date": "2027-03-13",
+  "time": "",
+  "provider": "e.g. Atlantis Divers, Atalaia Noronha",
+  "status": "idea",
+  "price": "260",
+  "currency": "USD",
+  "notes": "2 boat dives (~40 min each) seen around $250–275; needs a basic diving certificate (otherwise ask for a baptism dive). Book ahead."
+ },
+ {
+  "id": "p2-flight-fen-ios",
+  "kind": "flight",
+  "from": {
+   "label": "Fernando de Noronha Airport (FEN), Brazil",
+   "lat": -3.8549,
+   "lng": -32.4233
+  },
+  "to": {
+   "label": "Ilhéus Airport (IOS), Bahia, Brazil",
+   "lat": -14.816,
+   "lng": -39.0333
+  },
+  "stops": [],
+  "date": "2027-03-15",
+  "time": "",
+  "arrDate": "2027-03-15",
+  "arrTime": "",
+  "airline": "",
+  "status": "idea",
+  "price": "250",
+  "currency": "USD",
+  "url": "https://www.google.com/travel/flights?q=Flights%20from%20FEN%20to%20IOS%20on%202027-03-15%20one%20way",
+  "notes": "No direct flight: connect via Recife or Salvador (Azul). Noronha → Salvador one way seen from ~$140; total to Ilhéus maybe $200–300. Alternative: fly to Salvador and take the bus/ferry south. Estimate from booking sites (2025–26 prices; 2027 fares not out yet)."
+ },
+ {
+  "id": "p2-trip-ios-itacare",
+  "kind": "trip",
+  "mode": "car",
+  "title": "Transfer Ilhéus airport → Itacaré",
+  "from": {
+   "label": "Ilhéus Airport (IOS), Bahia, Brazil",
+   "lat": -14.816,
+   "lng": -39.0333
+  },
+  "to": {
+   "label": "Itacaré, Bahia, Brazil",
+   "lat": -14.2777,
+   "lng": -38.9966
+  },
+  "date": "2027-03-15",
+  "time": "",
+  "provider": "",
+  "status": "idea",
+  "price": "275",
+  "currency": "BRL",
+  "notes": "~75 km, about 1h30. Taxi/private transfer R$200–350 per car. Cheaper: taxi to Ilhéus bus station + bus (about 2h), R$55–110 per person in total."
+ },
+ {
+  "id": "p2-stay-itacare",
+  "kind": "stay",
+  "name": "Itacaré",
+  "location": {
+   "label": "Itacaré, Bahia, Brazil",
+   "lat": -14.2777,
+   "lng": -38.9966
+  },
+  "start": "2027-03-15",
+  "end": "2027-03-26",
+  "status": "idea",
+  "notes": "Dates are a proposal (11 nights): change them as you like. No accommodation booked."
+ },
+ {
+  "id": "p2-flight-ios-rio",
+  "kind": "flight",
+  "from": {
+   "label": "Ilhéus Airport (IOS), Bahia, Brazil",
+   "lat": -14.816,
+   "lng": -39.0333
+  },
+  "to": {
+   "label": "Rio de Janeiro Santos Dumont (SDU), Brazil",
+   "lat": -22.9105,
+   "lng": -43.1631
+  },
+  "stops": [],
+  "date": "2027-03-26",
+  "time": "",
+  "arrDate": "2027-03-26",
+  "arrTime": "",
+  "airline": "",
+  "status": "idea",
+  "price": "85",
+  "currency": "USD",
+  "url": "https://www.google.com/travel/flights?q=Flights%20from%20IOS%20to%20SDU%20on%202027-03-26%20one%20way",
+  "notes": "Options: Azul, GOL or LATAM, often 1 stop. Ilhéus → Rio one way seen from ~$73 (to Santos Dumont, closer to the city) up to ~$180. Estimate from booking sites (2025–26 prices; 2027 fares not out yet). Plan the transfer back from Itacaré to Ilhéus airport (same as on the way in)."
+ },
+ {
+  "id": "p2-stay-rio",
+  "kind": "stay",
+  "name": "Rio de Janeiro",
+  "location": {
+   "label": "Rio de Janeiro, Brazil",
+   "lat": -22.9068,
+   "lng": -43.1729
+  },
+  "start": "2027-03-26",
+  "end": "2027-04-09",
+  "status": "idea",
+  "notes": "Dates are a proposal (14 nights). No accommodation booked."
+ },
+ {
+  "id": "p2-flight-rio-slz",
+  "kind": "flight",
+  "from": {
+   "label": "Rio de Janeiro Galeão (GIG), Brazil",
+   "lat": -22.809,
+   "lng": -43.2506
+  },
+  "to": {
+   "label": "São Luís Airport (SLZ), Maranhão, Brazil",
+   "lat": -2.5854,
+   "lng": -44.2341
+  },
+  "stops": [],
+  "date": "2027-04-09",
+  "time": "",
+  "arrDate": "2027-04-09",
+  "arrTime": "",
+  "airline": "",
+  "status": "idea",
+  "price": "110",
+  "currency": "USD",
+  "url": "https://www.google.com/travel/flights?q=Flights%20from%20GIG%20to%20SLZ%20on%202027-04-09%20one%20way",
+  "notes": "Direct flights only from Galeão (GIG). One way seen around $80–135. Estimate from booking sites (2025–26 prices; 2027 fares not out yet)."
+ },
+ {
+  "id": "p2-trip-slz-barreirinhas",
+  "kind": "trip",
+  "mode": "bus",
+  "title": "São Luís → Barreirinhas (Lençóis Maranhenses)",
+  "from": {
+   "label": "São Luís Airport (SLZ), Maranhão, Brazil",
+   "lat": -2.5854,
+   "lng": -44.2341
+  },
+  "to": {
+   "label": "Barreirinhas, Lençóis Maranhenses, Brazil",
+   "lat": -2.7569,
+   "lng": -42.8236
+  },
+  "date": "2027-04-09",
+  "time": "",
+  "provider": "Shared van, or Cisne Branco bus",
+  "status": "idea",
+  "price": "26",
+  "currency": "USD",
+  "notes": "About 250 km, ~4h. Shared van with airport/hotel pickup from ~$26; bus about R$60 (departures around 6:00, 10:30, 14:30, 18:00)."
+ },
+ {
+  "id": "p2-stay-lencois",
+  "kind": "stay",
+  "name": "Lençóis Maranhenses (Barreirinhas)",
+  "location": {
+   "label": "Barreirinhas, Lençóis Maranhenses, Brazil",
+   "lat": -2.7569,
+   "lng": -42.8236
+  },
+  "start": "2027-04-09",
+  "end": "2027-04-17",
+  "status": "idea",
+  "notes": "I understood « Lençóis » as the Lençóis Maranhenses dunes in the north (not Lençóis in Chapada Diamantina, Bahia): to confirm. 8 nights proposed. No accommodation booked."
+ },
+ {
+  "id": "p2-trip-barreirinhas-slz",
+  "kind": "trip",
+  "mode": "bus",
+  "title": "Barreirinhas → São Luís airport",
+  "from": {
+   "label": "Barreirinhas, Lençóis Maranhenses, Brazil",
+   "lat": -2.7569,
+   "lng": -42.8236
+  },
+  "to": {
+   "label": "São Luís Airport (SLZ), Maranhão, Brazil",
+   "lat": -2.5854,
+   "lng": -44.2341
+  },
+  "date": "2027-04-17",
+  "time": "",
+  "provider": "Shared van",
+  "status": "idea",
+  "price": "26",
+  "currency": "USD",
+  "notes": "~4h: leave early to catch the flight to Manaus."
+ },
+ {
+  "id": "p2-flight-slz-mao",
+  "kind": "flight",
+  "from": {
+   "label": "São Luís Airport (SLZ), Maranhão, Brazil",
+   "lat": -2.5854,
+   "lng": -44.2341
+  },
+  "to": {
+   "label": "Manaus Airport (MAO), Amazonas, Brazil",
+   "lat": -3.0386,
+   "lng": -60.0497
+  },
+  "stops": [],
+  "date": "2027-04-17",
+  "time": "",
+  "arrDate": "2027-04-17",
+  "arrTime": "",
+  "airline": "",
+  "status": "idea",
+  "price": "120",
+  "currency": "USD",
+  "url": "https://www.google.com/travel/flights?q=Flights%20from%20SLZ%20to%20MAO%20on%202027-04-17%20one%20way",
+  "notes": "No direct flight seen: 1 stop via Belém, Brasília or Recife (Azul, LATAM, GOL). One way seen from ~$60 up to ~$165. Estimate from booking sites (2025–26 prices; 2027 fares not out yet)."
+ },
+ {
+  "id": "p2-stay-manaus",
+  "kind": "stay",
+  "name": "Manaus",
+  "location": {
+   "label": "Manaus, Amazonas, Brazil",
+   "lat": -3.119,
+   "lng": -60.0217
+  },
+  "start": "2027-04-17",
+  "end": "2027-04-18",
+  "status": "idea",
+  "notes": "1 night before the lodge pickup."
+ },
+ {
+  "id": "p2-stay-amazon",
+  "kind": "stay",
+  "name": "Amazon jungle lodge (3 days)",
+  "location": {
+   "label": "Amazon jungle lodge (around Manaus, exact place depends on the lodge)",
+   "lat": -3.35,
+   "lng": -60.25
+  },
+  "start": "2027-04-18",
+  "end": "2027-04-21",
+  "status": "idea",
+  "price": "600",
+  "currency": "USD",
+  "notes": "3 days / 2–3 nights from Manaus, usually with pickup, meals and excursions. Seen from ~$300 (basic) to $600–1,300 (mid-range) and more for top lodges, per person. Exact place depends on the lodge chosen."
+ },
+ {
+  "id": "p2-stay-curitiba",
+  "kind": "stay",
+  "name": "Curitiba, at my brother's",
+  "location": {
+   "label": "Curitiba, Paraná, Brazil",
+   "lat": -25.4284,
+   "lng": -49.2733
+  },
+  "start": "2027-04-27",
+  "end": "2027-04-29",
+  "status": "idea",
+  "notes": "2 days with your brother. The days between the Amazon (21 Apr) and Curitiba (27 Apr) are free: decide where. A flight Manaus → Curitiba (1 stop) is seen around $80–120 one way."
+ },
+ {
+  "id": "p2-trip-cwb-sp",
+  "kind": "trip",
+  "mode": "bus",
+  "title": "Curitiba → São Paulo",
+  "from": {
+   "label": "Curitiba, Paraná, Brazil",
+   "lat": -25.4284,
+   "lng": -49.2733
+  },
+  "to": {
+   "label": "São Paulo, Brazil",
+   "lat": -23.5505,
+   "lng": -46.6333
+  },
+  "date": "2027-04-29",
+  "time": "",
+  "provider": "",
+  "status": "idea",
+  "notes": "About 400 km by road (bus ~6h) or a short flight. Price not checked yet."
+ },
+ {
+  "id": "p2-stay-sp",
+  "kind": "stay",
+  "name": "São Paulo (last night)",
+  "location": {
+   "label": "São Paulo, Brazil",
+   "lat": -23.5505,
+   "lng": -46.6333
+  },
+  "start": "2027-04-29",
+  "end": "2027-04-30",
+  "status": "idea"
+ },
+ {
+  "id": "p2-flight-departure",
+  "kind": "flight",
+  "from": {
+   "label": "São Paulo Guarulhos Airport (GRU), Brazil",
+   "lat": -23.4356,
+   "lng": -46.4731
+  },
+  "to": {
+   "label": "",
+   "lat": null,
+   "lng": null
+  },
+  "stops": [],
+  "date": "2027-04-30",
+  "time": "",
+  "arrDate": "2027-04-30",
+  "arrTime": "",
+  "airline": "",
+  "status": "idea",
+  "notes": "Departure from São Paulo. Return flight not booked yet: destination to set."
+ }
+];
+
 function sampleState() {
   const P = (label, lat, lng) => ({ label, lat, lng });
   const p = {
@@ -65,7 +439,7 @@ function sampleState() {
     { id: 'gm-stay-marmore', kind: 'stay', name: 'Pipa – Casa de Marmore', location: p.pipa, start: '2027-02-09', end: '2027-03-12', status: 'booked', platform: 'airbnb' },
     { id: 'gm-stay-centro', kind: 'stay', name: 'Pipa – centro', location: p.pipa, start: '2027-02-09', end: '2027-03-12', status: 'booked', platform: 'airbnb' },
   ];
-  return { title: 'Brazil 2027', start: '2027-01-30', end: '2027-04-30', sample: true, sampleVersion: SAMPLE_VERSION, items };
+  return { title: 'Brazil 2027', start: '2027-01-30', end: '2027-04-30', sample: true, sampleVersion: SAMPLE_VERSION, planAfterPipa: true, items: [...items, ...JSON.parse(JSON.stringify(PLAN_AFTER_PIPA))] };
 }
 const emptyState = () => ({ title: 'Brazil 2027', start: '2027-01-30', end: '2027-04-30', sample: false, items: [] });
 
@@ -78,6 +452,13 @@ function load() {
 
   } catch { /* storage unavailable: fall back to example */ }
   return sampleState();
+}
+// Add the route after Pipa once to plans built on the Brazil 2027 trip (never re-added if deleted later)
+if (!state.planAfterPipa && state.items.some(i => i.id === 'gm-flight-bru-ssa')) {
+  const have = new Set(state.items.map(i => i.id));
+  PLAN_AFTER_PIPA.forEach(i => { if (!have.has(i.id)) state.items.push(JSON.parse(JSON.stringify(i))); });
+  state.planAfterPipa = true;
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* ignore */ }
 }
 function save() {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* ignore */ }
@@ -310,7 +691,7 @@ function renderTimeline() {
     }
     const sub = e.kind === 'flight'
       ? `${fmtDate(e.date)}${e.time ? ' · ' + esc(e.time) : ''}${e.arrTime ? ' → ' + esc(e.arrTime) + (e.arrDate && e.arrDate !== e.date ? ' (+' + diffDays(e.date, e.arrDate) + 'd)' : '') : ''}${e.airline ? ' · ' + esc(e.airline) : ''}${e.number ? ' ' + esc(e.number) : ''}`
-        + `<br>${(e.stops || []).length ? `🔁 ${e.stops.length} stop${e.stops.length > 1 ? 's' : ''}, ${esc(stopsSummary(e))}` : 'Direct'}`
+        + ((e.stops || []).length ? `<br>🔁 ${e.stops.length} stop${e.stops.length > 1 ? 's' : ''}, ${esc(stopsSummary(e))}` : e.status === 'booked' ? '<br>Direct' : '')
       : `${fmtDate(e.date)}${e.time ? ' · ' + esc(e.time) : ''}${e.provider ? ' · ' + esc(e.provider) : ''}${hasLoc(e.from) && hasLoc(e.to) ? ' · ' + fmtKm(km(e.from, e.to)) : ''}`;
     html += `<div class="tl-item" data-edit="${e.id}">
       <div class="tl-icon">${itemIcon(e)}</div>
