@@ -175,6 +175,44 @@ function bookingUrl(q, ci, co) {
 }
 const stayQuery = s => (s.location && s.location.label) || s.name || '';
 
+/* ============ Photo albums ============ */
+// Only plain web links are allowed (no "javascript:" or other schemes).
+const safeUrl = u => /^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : '';
+const albumLink = (i, label = '📷 Photos') => safeUrl(i.album)
+  ? `<a class="btn small" href="${esc(safeUrl(i.album))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${label} ↗</a>` : '';
+function albumHost(u) {
+  try { const h = new URL(u).hostname; return /photos\.app\.goo\.gl|photos\.google/.test(h) ? 'Google Photos' : /icloud/.test(h) ? 'iCloud' : h.replace(/^www\./, ''); }
+  catch { return ''; }
+}
+// The Photos tab is added from here (not index.html) so it shows up without waiting for the page cache.
+function ensurePhotosTab() {
+  if ($('#tab-photos')) return;
+  $('.tabs').insertAdjacentHTML('beforeend', '<button data-tab="photos">📷 Photos</button>');
+  $('.panel').insertAdjacentHTML('beforeend', '<div id="tab-photos" class="tab"><div id="photos"></div></div>');
+}
+function renderPhotos() {
+  ensurePhotosTab();
+  const items = [...viewItems()].sort((a, b) => itemDate(a).localeCompare(itemDate(b)));
+  const withAlbum = items.filter(i => safeUrl(i.album));
+  const withoutStays = items.filter(i => !safeUrl(i.album) && i.kind === 'stay');
+  const when = i => i.kind === 'stay' ? `${fmtDate(i.start)} → ${fmtDate(i.end)}` : fmtDate(i.date);
+  $('#photos').innerHTML = `
+    <div class="note">📷 Create a <b>shared album</b> in Google Photos or iCloud for each place, paste its link in the stay (or flight, trip), and it shows up here.
+      Anyone you give the album link to can see the photos, and add theirs if you allow it in the album settings. The photos themselves stay in Google Photos / iCloud.</div>
+    ${withAlbum.length ? `<div class="albums">${withAlbum.map(i => `
+      <div class="album" style="--c:${i.kind === 'stay' ? stayColor(i.id) : '#64748b'}">
+        <div class="album-cover">${itemIcon(i)}</div>
+        <div class="album-body">
+          <div class="tl-title">${esc(itemTitle(i))} ${whoBadges(i)}</div>
+          <div class="tl-sub">${when(i)} · ${esc(albumHost(i.album))}</div>
+          <div class="search-row" style="margin-top:8px">${albumLink(i, 'Open album')}<button class="btn small ghost" data-edit="${i.id}">Edit</button></div>
+        </div>
+      </div>`).join('')}</div>` : '<p class="muted">No albums yet.</p>'}
+    ${withoutStays.length ? `<h3 class="section-title">Places without an album yet</h3>
+      ${withoutStays.map(s => `<div class="todo"><div><b>${esc(itemTitle(s))}</b> <span class="muted">· ${when(s)}</span> ${whoBadges(s)}</div>
+        <button class="btn small" data-edit="${s.id}">＋ Add album link</button></div>`).join('')}` : ''}`;
+}
+
 /* ============ Rendering ============ */
 function render() {
   renderHeader();
@@ -184,6 +222,7 @@ function render() {
   renderTimeline();
   renderCalendar();
   renderBookings();
+  renderPhotos();
   if (map || activeTab === 'map') renderMap(false);
 }
 
@@ -262,7 +301,7 @@ function renderTimeline() {
       html += `<div class="tl-item stay" data-edit="${e.id}" style="--c:${stayColor(e.id)}">
         <div class="tl-icon">🏠</div>
         <div class="tl-body">
-          <div class="tl-title">${esc(itemTitle(e))} <span class="badge ${esc(e.status)}">${esc(STATUS[e.status] || 'Idea')}</span>${whoBadges(e)}</div>
+          <div class="tl-title">${esc(itemTitle(e))} <span class="badge ${esc(e.status)}">${esc(STATUS[e.status] || 'Idea')}</span>${whoBadges(e)}${albumLink(e)}</div>
           <div class="tl-sub">${fmtDate(e.start)} → ${fmtDate(e.end)} · ${nights} night${nights > 1 ? 's' : ''}${e.platform ? ' · ' + esc(PLATFORMS[e.platform] || e.platform) : ''}${e.price ? ' · ' + money(+e.price || 0, e.currency) : ''}</div>
           ${isOv ? '<div class="tl-sub" style="color:var(--danger)">⚠️ Overlaps with another stay for the same person</div>' : ''}
         </div></div>`;
@@ -276,7 +315,7 @@ function renderTimeline() {
     html += `<div class="tl-item" data-edit="${e.id}">
       <div class="tl-icon">${itemIcon(e)}</div>
       <div class="tl-body">
-        <div class="tl-title">${esc(itemTitle(e))} <span class="badge ${esc(e.status)}">${esc(STATUS[e.status] || 'Idea')}</span>${whoBadges(e)}</div>
+        <div class="tl-title">${esc(itemTitle(e))} <span class="badge ${esc(e.status)}">${esc(STATUS[e.status] || 'Idea')}</span>${whoBadges(e)}${albumLink(e)}</div>
         <div class="tl-sub">${sub}</div>
       </div></div>`;
   });
@@ -393,7 +432,7 @@ function renderMap(fit) {
     const icon = L.divIcon({ className: 'pin', html: `<div class="pin-in" style="background:${stayColor(s.id)}">${i + 1}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] });
     const nights = diffDays(s.start, s.end);
     L.marker([s.location.lat, s.location.lng], { icon })
-      .bindPopup(`<b>${esc(itemTitle(s))}</b><br>${fmtDate(s.start)} → ${fmtDate(s.end)} · ${nights} night${nights > 1 ? 's' : ''}<br><span class="badge ${esc(s.status)}">${esc(STATUS[s.status] || 'Idea')}</span>${whoBadges(s)}<br><br><button class="btn small" data-edit="${s.id}">Edit</button>`)
+      .bindPopup(`<b>${esc(itemTitle(s))}</b><br>${fmtDate(s.start)} → ${fmtDate(s.end)} · ${nights} night${nights > 1 ? 's' : ''}<br><span class="badge ${esc(s.status)}">${esc(STATUS[s.status] || 'Idea')}</span>${whoBadges(s)}<br><br>${albumLink(s)} <button class="btn small" data-edit="${s.id}">Edit</button>`)
       .addTo(mapLayer);
     bounds.push([s.location.lat, s.location.lng]);
   });
@@ -540,6 +579,7 @@ function formFields(kind, i) {
     <div class="field"><span>Price</span><div style="display:flex;gap:6px"><input type="number" step="any" min="0" name="price" value="${esc(i.price)}" placeholder="0"><select name="currency" style="width:auto">${Object.entries(CURRENCIES).map(([k, v]) => `<option value="${k}" ${k === (i.currency || 'BRL') ? 'selected' : ''}>${k}</option>`).join('')}</select></div></div>
     ${field('confirmation', 'Confirmation number', i.confirmation)}
     ${field('url', 'Booking link', i.url, 'url', '', 'placeholder="https://…"')}
+    ${field('album', '📷 Shared photo album link', i.album, 'url', 'full', 'placeholder="Google Photos or iCloud shared album link"')}
     ${textarea('notes', 'Notes', i.notes)}`;
 
   if (kind === 'stay') return `
@@ -664,7 +704,7 @@ async function saveForm() {
 
   const kind = form.dataset.kind, id = form.dataset.id;
   const owner = get('owner').split(',').map(x => x.trim()).filter(Boolean).join(', ');
-  const base = { kind, owner, status: get('status'), price: get('price'), currency: get('currency'), confirmation: get('confirmation'), url: get('url'), notes: get('notes') };
+  const base = { kind, owner, status: get('status'), price: get('price'), currency: get('currency'), confirmation: get('confirmation'), url: get('url'), album: safeUrl(get('album')), notes: get('notes') };
   let it;
   formError('Saving…');
   if (kind === 'stay') {
