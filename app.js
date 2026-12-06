@@ -1,0 +1,779 @@
+'use strict';
+
+/* ============ Constants ============ */
+const STORAGE_KEY = 'nomad-planner-v1';
+const COLORS = ['#0f766e', '#e76f51', '#3a6ea5', '#d99a1e', '#8e5bbf', '#2a9d5c', '#d1495b', '#1d8fb5', '#b5651d', '#5a6b8c'];
+const KIND = {
+  stay:   { icon: '🏠', label: 'Stay' },
+  flight: { icon: '✈️', label: 'Flight' },
+  trip:   { icon: '🚌', label: 'Trip' },
+};
+const TRIP_MODES = { bus: '🚌 Bus', car: '🚗 Car / transfer', ferry: '⛴️ Boat / ferry', train: '🚆 Train', tour: '🥾 Tour / excursion', other: '📍 Other' };
+const MODE_ICON = { bus: '🚌', car: '🚗', ferry: '⛴️', train: '🚆', tour: '🥾', other: '📍' };
+const STATUS = { idea: 'Idea', shortlisted: 'Shortlisted', booked: 'Booked' };
+const PLATFORMS = { airbnb: 'Airbnb', booking: 'Booking.com', hostel: 'Hostel / Hostelworld', direct: 'Direct with host', other: 'Other' };
+const CURRENCIES = { BRL: 'BRL (R$)', EUR: 'EUR (€)', USD: 'USD ($)' };
+
+/* ============ Small helpers ============ */
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Math.random().toString(36).slice(2, 10);
+
+const toDate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+const toStr = d => d.toISOString().slice(0, 10);
+const addDays = (s, n) => { const d = toDate(s); d.setUTCDate(d.getUTCDate() + n); return toStr(d); };
+const diffDays = (a, b) => Math.round((toDate(b) - toDate(a)) / 86400000);
+const fmtDate = (s, opts = { day: 'numeric', month: 'short' }) => s ? toDate(s).toLocaleDateString('en-GB', { ...opts, timeZone: 'UTC' }) : '';
+const todayStr = () => { const n = new Date(); return toStr(new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()))); };
+
+const hasLoc = l => l && typeof l.lat === 'number' && typeof l.lng === 'number' && !isNaN(l.lat) && !isNaN(l.lng);
+const shortLoc = l => (l && l.label ? l.label.split(',')[0].trim() : '');
+function km(a, b) {
+  const R = 6371, r = x => x * Math.PI / 180;
+  const dLat = r(b.lat - a.lat), dLng = r(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+const fmtKm = n => `${Math.round(n).toLocaleString('en-GB')} km`;
+function money(amount, currency) {
+  try { return new Intl.NumberFormat('en-GB', { style: 'currency', currency: currency || 'EUR', maximumFractionDigits: 0 }).format(amount); }
+  catch { return `${Math.round(amount)} ${currency || ''}`; }
+}
+
+/* ============ Example data ============ */
+function sampleState() {
+  const P = (label, lat, lng) => ({ label, lat, lng });
+  const p = {
+    cdg: P('Paris Charles de Gaulle (CDG), France', 49.0097, 2.5479),
+    gig: P('Rio de Janeiro Galeão (GIG), Brazil', -22.8090, -43.2506),
+    rio: P('Rio de Janeiro, Brazil', -22.9068, -43.1729),
+    paraty: P('Paraty, Rio de Janeiro, Brazil', -23.2178, -44.7131),
+    ilha: P('Abraão, Ilha Grande, Brazil', -23.1430, -44.1690),
+    fln: P('Florianópolis Airport (FLN), Brazil', -27.6703, -48.5525),
+    floripa: P('Florianópolis, Santa Catarina, Brazil', -27.5954, -48.5480),
+    ssa: P('Salvador Airport (SSA), Brazil', -12.9086, -38.3225),
+    salvador: P('Salvador, Bahia, Brazil', -12.9777, -38.5016),
+    lencois: P('Lençóis, Chapada Diamantina, Brazil', -12.5630, -41.3890),
+    forA: P('Fortaleza Airport (FOR), Brazil', -3.7763, -38.5326),
+    fortaleza: P('Fortaleza, Ceará, Brazil', -3.7319, -38.5267),
+    jeri: P('Jericoacoara, Ceará, Brazil', -2.7975, -40.5137),
+  };
+  const items = [
+    { kind: 'flight', from: p.cdg, to: p.gig, date: '2027-01-29', time: '22:30', arrDate: '2027-01-30', arrTime: '05:45', airline: 'Example airline', status: 'idea', currency: 'EUR', notes: 'Example: replace with your real flight.' },
+    { kind: 'stay', name: 'Rio de Janeiro', location: p.rio, start: '2027-01-30', end: '2027-02-13', status: 'shortlisted', platform: 'airbnb', price: '6500', currency: 'BRL', notes: 'Carnival is 6–9 Feb 2027: book early, prices spike.' },
+    { kind: 'trip', mode: 'bus', title: 'Bus to Paraty', from: p.rio, to: p.paraty, date: '2027-02-13', time: '09:00', provider: 'Costa Verde', price: '150', currency: 'BRL', status: 'idea' },
+    { kind: 'stay', name: 'Paraty', location: p.paraty, start: '2027-02-13', end: '2027-02-20', status: 'idea', platform: 'booking', price: '2100', currency: 'BRL' },
+    { kind: 'trip', mode: 'ferry', title: 'Transfer + boat to Ilha Grande', from: p.paraty, to: p.ilha, date: '2027-02-20', time: '10:00', price: '180', currency: 'BRL', status: 'idea' },
+    { kind: 'stay', name: 'Ilha Grande', location: p.ilha, start: '2027-02-20', end: '2027-02-27', status: 'idea', platform: 'booking', price: '1900', currency: 'BRL' },
+    { kind: 'trip', mode: 'ferry', title: 'Boat + bus back to Rio', from: p.ilha, to: p.rio, date: '2027-02-27', time: '11:00', price: '160', currency: 'BRL', status: 'idea', notes: 'No place to sleep tonight yet: see the red warning.' },
+    { kind: 'flight', from: p.gig, to: p.fln, date: '2027-02-28', time: '09:15', arrDate: '2027-02-28', arrTime: '10:50', status: 'idea', price: '550', currency: 'BRL' },
+    { kind: 'stay', name: 'Florianópolis', location: p.floripa, start: '2027-02-28', end: '2027-03-21', status: 'idea', platform: 'airbnb', price: '7800', currency: 'BRL', notes: '3 weeks: good base for remote work.' },
+    { kind: 'flight', from: p.fln, to: p.ssa, date: '2027-03-21', time: '12:00', arrDate: '2027-03-21', arrTime: '14:40', status: 'idea', price: '700', currency: 'BRL' },
+    { kind: 'stay', name: 'Salvador', location: p.salvador, start: '2027-03-21', end: '2027-04-04', status: 'idea', platform: 'airbnb', price: '4300', currency: 'BRL' },
+    { kind: 'trip', mode: 'bus', title: 'Bus to Lençóis', from: p.salvador, to: p.lencois, date: '2027-04-04', time: '07:00', provider: 'Rápido Federal', price: '190', currency: 'BRL', status: 'idea' },
+    { kind: 'stay', name: 'Chapada Diamantina', location: p.lencois, start: '2027-04-04', end: '2027-04-11', status: 'idea', platform: 'booking', price: '1600', currency: 'BRL' },
+    { kind: 'trip', mode: 'bus', title: 'Bus back to Salvador', from: p.lencois, to: p.salvador, date: '2027-04-11', time: '06:00', price: '190', currency: 'BRL', status: 'idea' },
+    { kind: 'flight', from: p.ssa, to: p.forA, date: '2027-04-11', time: '16:30', arrDate: '2027-04-11', arrTime: '18:20', status: 'idea', price: '600', currency: 'BRL' },
+    { kind: 'stay', name: 'Fortaleza (1 night)', location: p.fortaleza, start: '2027-04-11', end: '2027-04-12', status: 'idea', platform: 'booking', price: '300', currency: 'BRL' },
+    { kind: 'trip', mode: 'car', title: 'Transfer to Jericoacoara', from: p.fortaleza, to: p.jeri, date: '2027-04-12', time: '08:00', price: '250', currency: 'BRL', status: 'idea' },
+    { kind: 'stay', name: 'Jericoacoara', location: p.jeri, start: '2027-04-12', end: '2027-04-29', status: 'idea', platform: 'airbnb', price: '5100', currency: 'BRL' },
+    { kind: 'trip', mode: 'car', title: 'Transfer to Fortaleza airport', from: p.jeri, to: p.forA, date: '2027-04-29', time: '10:00', price: '250', currency: 'BRL', status: 'idea' },
+    { kind: 'flight', from: p.forA, to: p.cdg, date: '2027-04-29', time: '21:00', arrDate: '2027-04-30', arrTime: '12:30', status: 'idea', currency: 'EUR', notes: 'Example: replace with your real flight home.' },
+  ];
+  return { title: 'Brazil 2027', start: '2027-01-30', end: '2027-04-30', sample: true, items: items.map(i => ({ id: uid(), ...i })) };
+}
+const emptyState = () => ({ title: 'Brazil 2027', start: '2027-01-30', end: '2027-04-30', sample: false, items: [] });
+
+/* ============ State ============ */
+let state = load();
+function load() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) { const s = JSON.parse(raw); if (s && Array.isArray(s.items)) return s; }
+  } catch { /* storage unavailable: fall back to example */ }
+  return sampleState();
+}
+function save() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* ignore */ }
+  render();
+}
+
+/* ============ Derived data ============ */
+const stays = () => state.items.filter(i => i.kind === 'stay' && i.start && i.end).sort((a, b) => a.start.localeCompare(b.start));
+const itemDate = i => (i.kind === 'stay' ? i.start : i.date) || '';
+function stayColor(id) {
+  const idx = stays().findIndex(s => s.id === id);
+  return COLORS[(idx < 0 ? 0 : idx) % COLORS.length];
+}
+function itemIcon(i) { return i.kind === 'trip' ? (MODE_ICON[i.mode] || '📍') : KIND[i.kind].icon; }
+function itemTitle(i) {
+  if (i.kind === 'stay') return i.name || shortLoc(i.location) || 'Stay';
+  if (i.kind === 'flight') return `${shortLoc(i.from) || '?'} → ${shortLoc(i.to) || '?'}`;
+  return i.title || `${shortLoc(i.from) || '?'} → ${shortLoc(i.to) || '?'}`;
+}
+function nightInfo(d) {
+  const stay = stays().find(s => s.start <= d && d < s.end);
+  const flight = !stay && state.items.find(i => i.kind === 'flight' && i.date === d && i.arrDate && i.arrDate > d);
+  return { stay, flight };
+}
+function gaps() {
+  const res = []; let cur = null;
+  for (let d = state.start; d < state.end; d = addDays(d, 1)) {
+    const n = nightInfo(d);
+    if (n.stay || n.flight) continue;
+    if (cur && cur.end === d) cur.end = addDays(d, 1);
+    else { cur = { kind: 'gap', start: d, end: addDays(d, 1) }; res.push(cur); }
+  }
+  return res;
+}
+function overlaps() {
+  const s = stays(), res = [];
+  for (let i = 1; i < s.length; i++) if (s[i].start < s[i - 1].end) res.push([s[i - 1], s[i]]);
+  return res;
+}
+function totalNights() { return Math.max(0, diffDays(state.start, state.end)); }
+function coveredNights(onlyBooked = false) {
+  let n = 0;
+  for (let d = state.start; d < state.end; d = addDays(d, 1)) {
+    const info = nightInfo(d);
+    if (onlyBooked ? (info.stay && info.stay.status === 'booked') : (info.stay || info.flight)) n++;
+  }
+  return n;
+}
+function totalDistance() {
+  const s = stays().filter(x => hasLoc(x.location)); let t = 0;
+  for (let i = 1; i < s.length; i++) t += km(s[i - 1].location, s[i].location);
+  return t;
+}
+function sums(filter = () => true) {
+  const out = {};
+  state.items.filter(filter).forEach(i => {
+    const v = parseFloat(String(i.price || '').replace(',', '.'));
+    if (!isNaN(v)) out[i.currency || 'EUR'] = (out[i.currency || 'EUR'] || 0) + v;
+  });
+  return out;
+}
+const fmtSums = o => Object.keys(o).length ? Object.entries(o).map(([c, v]) => money(v, c)).join(' + ') : '—';
+
+/* ============ Links to Airbnb / Booking ============ */
+function airbnbUrl(q, ci, co) {
+  const u = new URL(`https://www.airbnb.com/s/${encodeURIComponent(q || 'Brazil')}/homes`);
+  if (ci) u.searchParams.set('checkin', ci);
+  if (co) u.searchParams.set('checkout', co);
+  u.searchParams.set('adults', '1');
+  return u.toString();
+}
+function bookingUrl(q, ci, co) {
+  const u = new URL('https://www.booking.com/searchresults.html');
+  u.searchParams.set('ss', q || 'Brazil');
+  if (ci) u.searchParams.set('checkin', ci);
+  if (co) u.searchParams.set('checkout', co);
+  u.searchParams.set('group_adults', '1');
+  u.searchParams.set('no_rooms', '1');
+  return u.toString();
+}
+const stayQuery = s => (s.location && s.location.label) || s.name || '';
+
+/* ============ Rendering ============ */
+function render() {
+  renderHeader();
+  renderBanner();
+  renderStats();
+  renderTimeline();
+  renderCalendar();
+  renderBookings();
+  if (map || activeTab === 'map') renderMap(false);
+}
+
+function renderHeader() {
+  $('#tripTitle').textContent = state.title || 'Nomad Planner';
+  $('#tripDates').textContent = `${fmtDate(state.start, { day: 'numeric', month: 'long', year: 'numeric' })} → ${fmtDate(state.end, { day: 'numeric', month: 'long', year: 'numeric' })} · ${totalNights()} nights`;
+  document.title = `${state.title || 'Nomad Planner'} · Nomad Planner`;
+}
+
+function renderBanner() {
+  $('#banner').innerHTML = state.sample ? `
+    <div class="banner">
+      <span>👋 This is an <b>example itinerary</b> to show what the planner does. Edit anything, or start from a blank trip.</span>
+      <span class="spacer"></span>
+      <button class="btn small" data-action="keep-sample">Keep it and edit</button>
+      <button class="btn small" data-action="start-empty">Start empty</button>
+    </div>` : '';
+}
+
+function renderStats() {
+  const total = totalNights(), covered = coveredNights(), booked = coveredNights(true);
+  const g = gaps();
+  const gapNights = g.reduce((n, x) => n + diffDays(x.start, x.end), 0);
+  $('#stats').innerHTML = `
+    <div class="stat"><div class="v">${stays().length}</div><div class="l">places</div></div>
+    <div class="stat"><div class="v">${covered}/${total}</div><div class="l">nights planned</div></div>
+    <div class="stat"><div class="v">${booked}</div><div class="l">nights booked</div></div>
+    <div class="stat ${gapNights ? 'warn' : ''}"><div class="v">${gapNights}</div><div class="l">nights with no place to sleep</div></div>
+    <div class="stat"><div class="v">${fmtKm(totalDistance())}</div><div class="l">between places (straight line)</div></div>
+    <div class="stat"><div class="v" style="font-size:16px">${fmtSums(sums())}</div><div class="l">estimated budget</div></div>`;
+}
+
+function timelineEntries() {
+  const entries = [...state.items, ...gaps()];
+  return entries.sort((a, b) =>
+    (itemDate(a) || a.start || '9999').localeCompare(itemDate(b) || b.start || '9999') ||
+    ((a.kind === 'stay' || a.kind === 'gap') - (b.kind === 'stay' || b.kind === 'gap')) ||
+    (a.time || '').localeCompare(b.time || ''));
+}
+
+function renderTimeline() {
+  const el = $('#timeline');
+  if (!state.items.length) {
+    el.innerHTML = `<p class="muted">Nothing yet. Add your first <b>stay</b>, <b>flight</b> or <b>trip</b> with the buttons at the top, or click a day in the calendar.</p>`;
+    return;
+  }
+  let html = '', month = '', prevStay = null;
+  const ov = overlaps();
+  timelineEntries().forEach(e => {
+    const d = e.kind === 'gap' ? e.start : itemDate(e);
+    const m = d ? fmtDate(d, { month: 'long', year: 'numeric' }) : 'No date';
+    if (m !== month) { month = m; html += `<div class="tl-month">${esc(m)}</div>`; }
+
+    if (e.kind === 'gap') {
+      const n = diffDays(e.start, e.end);
+      html += `<div class="tl-gap"><span>⚠️ No place to sleep: ${fmtDate(e.start)}${n > 1 ? ` → ${fmtDate(e.end)}` : ''} (${n} night${n > 1 ? 's' : ''})</span>
+        <button class="btn small" data-add="stay" data-start="${e.start}" data-end="${e.end}">＋ Add stay</button></div>`;
+      return;
+    }
+    if (e.kind === 'stay') {
+      if (prevStay && hasLoc(prevStay.location) && hasLoc(e.location)) {
+        html += `<div class="tl-dist">↓ ${fmtKm(km(prevStay.location, e.location))} from ${esc(prevStay.name)}</div>`;
+      }
+      const nights = e.start && e.end ? diffDays(e.start, e.end) : 0;
+      const isOv = ov.some(pair => pair[1].id === e.id);
+      html += `<div class="tl-item stay" data-edit="${e.id}" style="--c:${stayColor(e.id)}">
+        <div class="tl-icon">🏠</div>
+        <div class="tl-body">
+          <div class="tl-title">${esc(itemTitle(e))} <span class="badge ${esc(e.status)}">${esc(STATUS[e.status] || 'Idea')}</span></div>
+          <div class="tl-sub">${fmtDate(e.start)} → ${fmtDate(e.end)} · ${nights} night${nights > 1 ? 's' : ''}${e.platform ? ' · ' + esc(PLATFORMS[e.platform] || e.platform) : ''}${e.price ? ' · ' + money(+e.price || 0, e.currency) : ''}</div>
+          ${isOv ? '<div class="tl-sub" style="color:var(--danger)">⚠️ Overlaps with the previous stay</div>' : ''}
+        </div></div>`;
+      prevStay = e;
+      return;
+    }
+    const sub = e.kind === 'flight'
+      ? `${fmtDate(e.date)}${e.time ? ' · ' + esc(e.time) : ''}${e.arrTime ? ' → ' + esc(e.arrTime) + (e.arrDate && e.arrDate !== e.date ? ' (+' + diffDays(e.date, e.arrDate) + 'd)' : '') : ''}${e.airline ? ' · ' + esc(e.airline) : ''}${e.number ? ' ' + esc(e.number) : ''}`
+      : `${fmtDate(e.date)}${e.time ? ' · ' + esc(e.time) : ''}${e.provider ? ' · ' + esc(e.provider) : ''}${hasLoc(e.from) && hasLoc(e.to) ? ' · ' + fmtKm(km(e.from, e.to)) : ''}`;
+    html += `<div class="tl-item" data-edit="${e.id}">
+      <div class="tl-icon">${itemIcon(e)}</div>
+      <div class="tl-body">
+        <div class="tl-title">${esc(itemTitle(e))} <span class="badge ${esc(e.status)}">${esc(STATUS[e.status] || 'Idea')}</span></div>
+        <div class="tl-sub">${sub}</div>
+      </div></div>`;
+  });
+  el.innerHTML = html;
+}
+
+/* ---- Calendar ---- */
+function renderCalendar() {
+  const first = toDate(state.start), last = toDate(state.end);
+  let y = first.getUTCFullYear(), m = first.getUTCMonth();
+  let html = '';
+  while (y < last.getUTCFullYear() || (y === last.getUTCFullYear() && m <= last.getUTCMonth())) {
+    html += renderMonth(y, m);
+    if (++m > 11) { m = 0; y++; }
+  }
+  $('#calendar').innerHTML = `
+    <div class="cal-legend full" style="grid-column:1/-1">
+      <span><i class="sw"></i> stay (faded = not booked yet)</span>
+      <span>✈️ 🚌 ⛴️ flights &amp; trips</span>
+      <span><i class="sw" style="background:repeating-linear-gradient(135deg,#fdecea,#fdecea 3px,#fff 3px,#fff 6px);border:1px solid #f4b7b0"></i> no place to sleep</span>
+      <span>Click a day to add something</span>
+    </div>` + html;
+}
+
+function renderMonth(y, m) {
+  const monthStart = new Date(Date.UTC(y, m, 1));
+  const name = monthStart.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const offset = (monthStart.getUTCDay() + 6) % 7; // Monday first
+  const days = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const today = todayStr();
+  let cells = '';
+  for (let i = 0; i < offset; i++) cells += '<div class="day empty"></div>';
+  for (let d = 1; d <= days; d++) {
+    const ds = toStr(new Date(Date.UTC(y, m, d)));
+    const inTrip = ds >= state.start && ds <= state.end;
+    const isNight = ds >= state.start && ds < state.end;
+    const n = nightInfo(ds);
+    const weekStart = (offset + d - 1) % 7 === 0;
+    let cls = 'day';
+    if (!inTrip) cls += ' out';
+    if (isNight && !n.stay && !n.flight) cls += ' gap';
+    if (ds === today) cls += ' today';
+
+    let band = '';
+    if (n.stay) {
+      const s = n.stay;
+      const isStart = ds === s.start, isEnd = addDays(ds, 1) === s.end;
+      const showName = isStart || weekStart || d === 1;
+      band = `<div class="band ${isStart ? 'start' : ''} ${isEnd ? 'end' : ''} ${esc(s.status)}" style="--c:${stayColor(s.id)}" data-edit="${s.id}" title="${esc(itemTitle(s))}">${showName ? esc(itemTitle(s)) : '&nbsp;'}</div>`;
+    } else if (n.flight) {
+      band = `<div class="band air" data-edit="${n.flight.id}">✈ night flight</div>`;
+    } else if (isNight) {
+      band = `<div class="band gapband">No stay</div>`;
+    }
+    const events = state.items.filter(i => i.kind !== 'stay' && i.date === ds).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
+    const ev = events.map(e => `<div class="ev" data-edit="${e.id}" title="${esc(itemTitle(e))}">${itemIcon(e)} ${esc(itemTitle(e))}</div>`).join('');
+    cells += `<div class="${cls}" data-day="${ds}"><div class="dnum">${d}</div>${band}${ev}</div>`;
+  }
+  const dow = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(x => `<div>${x}</div>`).join('');
+  return `<div class="month"><h3>${esc(name)}</h3><div class="dow">${dow}</div><div class="grid">${cells}</div></div>`;
+}
+
+/* ---- Map ---- */
+let map = null, mapLayer = null;
+function renderMap(fit) {
+  if (typeof L === 'undefined') {
+    $('#map').innerHTML = '<p class="muted" style="padding:20px">The map could not load (no internet connection?).</p>';
+    return;
+  }
+  if (!map) {
+    map = L.map('map', { scrollWheelZoom: true });
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 18, attribution: '&copy; OpenStreetMap contributors',
+    }).addTo(map);
+    mapLayer = L.layerGroup().addTo(map);
+    fit = true;
+  }
+  mapLayer.clearLayers();
+  const bounds = [];
+  const ss = stays().filter(s => hasLoc(s.location));
+
+  // Flights: dashed grey lines
+  state.items.filter(i => i.kind === 'flight' && hasLoc(i.from) && hasLoc(i.to)).forEach(f => {
+    const inBrazilish = Math.abs(f.from.lng - f.to.lng) < 40; // skip giant intercontinental lines from the auto-zoom
+    L.polyline([[f.from.lat, f.from.lng], [f.to.lat, f.to.lng]], { color: '#64748b', weight: 2, dashArray: '6 8' })
+      .bindTooltip(`✈️ ${esc(itemTitle(f))} · ${fmtDate(f.date)} · ${fmtKm(km(f.from, f.to))}`)
+      .addTo(mapLayer);
+    if (inBrazilish) bounds.push([f.from.lat, f.from.lng], [f.to.lat, f.to.lng]);
+  });
+
+  // Route between consecutive stays, with distance labels
+  for (let i = 1; i < ss.length; i++) {
+    const a = ss[i - 1].location, b = ss[i].location;
+    L.polyline([[a.lat, a.lng], [b.lat, b.lng]], { color: stayColor(ss[i].id), weight: 3, opacity: .8 })
+      .bindTooltip(fmtKm(km(a, b)), { permanent: true, direction: 'center', className: 'dist' })
+      .addTo(mapLayer);
+  }
+
+  // Numbered pins
+  ss.forEach((s, i) => {
+    const icon = L.divIcon({ className: 'pin', html: `<div class="pin-in" style="background:${stayColor(s.id)}">${i + 1}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] });
+    const nights = diffDays(s.start, s.end);
+    L.marker([s.location.lat, s.location.lng], { icon })
+      .bindPopup(`<b>${esc(itemTitle(s))}</b><br>${fmtDate(s.start)} → ${fmtDate(s.end)} · ${nights} night${nights > 1 ? 's' : ''}<br><span class="badge ${esc(s.status)}">${esc(STATUS[s.status] || 'Idea')}</span><br><br><button class="btn small" data-edit="${s.id}">Edit</button>`)
+      .addTo(mapLayer);
+    bounds.push([s.location.lat, s.location.lng]);
+  });
+
+  // Trips with two places: dotted line
+  state.items.filter(i => i.kind === 'trip' && hasLoc(i.from) && hasLoc(i.to)).forEach(t => {
+    L.polyline([[t.from.lat, t.from.lng], [t.to.lat, t.to.lng]], { color: '#94a3b8', weight: 1.5, dashArray: '2 5' })
+      .bindTooltip(`${itemIcon(t)} ${esc(itemTitle(t))} · ${fmtDate(t.date)}`)
+      .addTo(mapLayer);
+  });
+
+  if (fit) {
+    if (bounds.length) map.fitBounds(bounds, { padding: [40, 40], maxZoom: 9 });
+    else map.setView([-14.2, -51.9], 4);
+  }
+
+  $('#mapLegend').innerHTML = ss.length
+    ? ss.map((s, i) => `<span class="li" data-focus="${s.id}"><span class="pin-in" style="background:${stayColor(s.id)};width:20px;height:20px;font-size:11px">${i + 1}</span>${esc(itemTitle(s))}</span>`).join('')
+      + `<span class="muted">· — — flights · ··· ground trips · distances are straight-line</span>`
+    : '<span class="muted">Add stays with a location to see them on the map.</span>';
+}
+
+/* ---- Bookings & budget ---- */
+function renderBookings() {
+  const all = [...state.items].sort((a, b) => itemDate(a).localeCompare(itemDate(b)));
+  const booked = sums(i => i.status === 'booked');
+  const notBooked = sums(i => i.status !== 'booked');
+  const toBook = stays().filter(s => s.status !== 'booked');
+
+  const rows = all.map(i => {
+    const where = i.kind === 'stay' ? (PLATFORMS[i.platform] || '') : i.kind === 'flight' ? [i.airline, i.number].filter(Boolean).join(' ') : (i.provider || TRIP_MODES[i.mode] || '');
+    const when = i.kind === 'stay' ? `${fmtDate(i.start)} → ${fmtDate(i.end)}` : `${fmtDate(i.date)}${i.time ? ' ' + esc(i.time) : ''}`;
+    const link = i.url ? `<a href="${esc(i.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Open ↗</a>` : '';
+    return `<tr class="clickable" data-edit="${i.id}">
+      <td>${when}</td><td>${itemIcon(i)} ${esc(itemTitle(i))}</td><td>${esc(where)}</td>
+      <td><span class="badge ${esc(i.status)}">${esc(STATUS[i.status] || 'Idea')}</span></td>
+      <td>${esc(i.confirmation || '')}</td><td>${link}</td>
+      <td class="num">${i.price ? money(parseFloat(i.price) || 0, i.currency) : ''}</td></tr>`;
+  }).join('');
+
+  $('#bookings').innerHTML = `
+    <div class="cards">
+      <div class="card"><h4>Booked &amp; confirmed</h4><div class="big">${fmtSums(booked)}</div></div>
+      <div class="card"><h4>Still estimates (not booked)</h4><div class="big">${fmtSums(notBooked)}</div></div>
+      <div class="card"><h4>Nights booked</h4><div class="big">${coveredNights(true)} / ${totalNights()}</div></div>
+    </div>
+
+    <div class="note">
+      💡 <b>About Airbnb and Booking.com:</b> they don't let outside apps read your reservations automatically.
+      So for each stay you can <b>search</b> straight from here with your dates already filled in,
+      then paste the <b>confirmation link and number</b> into the stay once it's booked.
+      <div style="margin-top:8px" class="search-row">
+        <a class="btn small" href="https://www.airbnb.com/trips" target="_blank" rel="noopener">My Airbnb trips ↗</a>
+        <a class="btn small" href="https://secure.booking.com/myreservations.html" target="_blank" rel="noopener">My Booking.com reservations ↗</a>
+      </div>
+    </div>
+
+    <h3 class="section-title">🏠 Stays still to book (${toBook.length})</h3>
+    ${toBook.length ? toBook.map(s => `
+      <div class="todo">
+        <div><b>${esc(itemTitle(s))}</b> <span class="muted">· ${fmtDate(s.start)} → ${fmtDate(s.end)} · ${diffDays(s.start, s.end)} nights</span></div>
+        <div class="links">
+          <a class="btn small" target="_blank" rel="noopener" href="${esc(airbnbUrl(stayQuery(s), s.start, s.end))}">Search Airbnb ↗</a>
+          <a class="btn small" target="_blank" rel="noopener" href="${esc(bookingUrl(stayQuery(s), s.start, s.end))}">Search Booking ↗</a>
+          <button class="btn small" data-edit="${s.id}">Mark as booked…</button>
+        </div>
+      </div>`).join('') : '<p class="muted">Everything is booked 🎉</p>'}
+
+    <h3 class="section-title">🧾 Everything</h3>
+    <div class="table-wrap"><table>
+      <thead><tr><th>When</th><th>What</th><th>Platform / company</th><th>Status</th><th>Confirmation #</th><th>Link</th><th class="num">Price</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="7" class="muted">Nothing yet.</td></tr>'}</tbody>
+    </table></div>`;
+}
+
+/* ============ Forms ============ */
+const modal = $('#modal');
+const form = $('#modalForm');
+
+const field = (name, label, val, type = 'text', cls = '', attrs = '') =>
+  `<label class="field ${cls}"><span>${label}</span><input type="${type}" name="${name}" value="${esc(val)}" ${attrs}></label>`;
+const select = (name, label, opts, val, cls = '') =>
+  `<label class="field ${cls}"><span>${label}</span><select name="${name}">${Object.entries(opts).map(([k, v]) => `<option value="${k}" ${k === val ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`;
+const textarea = (name, label, val) =>
+  `<label class="field full"><span>${label}</span><textarea name="${name}" rows="2">${esc(val)}</textarea></label>`;
+const locField = (name, label, loc) => `
+  <div class="field full"><span>${label}</span>
+    <div class="loc" data-loc="${name}">
+      <input type="text" name="${name}_label" value="${esc(loc && loc.label)}" placeholder="Type a city, neighbourhood, address or airport…" autocomplete="off">
+      <button type="button" class="btn" data-geo="${name}">🔎 Find</button>
+      <input type="hidden" name="${name}_lat" value="${hasLoc(loc) ? loc.lat : ''}">
+      <input type="hidden" name="${name}_lng" value="${hasLoc(loc) ? loc.lng : ''}">
+      <div class="loc-status">${hasLoc(loc) ? '📍 Placed on the map' : ''}</div>
+      <ul class="loc-results"></ul>
+    </div>
+  </div>`;
+
+function formFields(kind, i) {
+  const common = (status) => `
+    ${select('status', 'Status', STATUS, status || 'idea')}
+    <div class="field"><span>Price</span><div style="display:flex;gap:6px"><input type="number" step="any" min="0" name="price" value="${esc(i.price)}" placeholder="0"><select name="currency" style="width:auto">${Object.entries(CURRENCIES).map(([k, v]) => `<option value="${k}" ${k === (i.currency || 'BRL') ? 'selected' : ''}>${k}</option>`).join('')}</select></div></div>
+    ${field('confirmation', 'Confirmation number', i.confirmation)}
+    ${field('url', 'Booking link', i.url, 'url', '', 'placeholder="https://…"')}
+    ${textarea('notes', 'Notes', i.notes)}`;
+
+  if (kind === 'stay') return `
+    ${field('name', 'Name', i.name, 'text', 'full', 'placeholder="e.g. Rio – Copacabana flat"')}
+    ${locField('location', 'Where', i.location)}
+    ${field('start', 'Check-in', i.start, 'date')}
+    ${field('end', 'Check-out', i.end, 'date')}
+    <div class="full search-row">
+      <span class="muted" style="font-size:12px">Look for a place with these dates:</span>
+      <button type="button" class="btn small" data-search="airbnb">Search Airbnb ↗</button>
+      <button type="button" class="btn small" data-search="booking">Search Booking.com ↗</button>
+    </div>
+    ${select('platform', 'Booked on', PLATFORMS, i.platform || 'airbnb')}
+    ${common(i.status)}`;
+
+  if (kind === 'flight') return `
+    ${locField('from', 'From (airport or city)', i.from)}
+    ${locField('to', 'To (airport or city)', i.to)}
+    ${field('date', 'Departure date', i.date, 'date')}
+    ${field('time', 'Departure time', i.time, 'time')}
+    ${field('arrDate', 'Arrival date', i.arrDate, 'date')}
+    ${field('arrTime', 'Arrival time', i.arrTime, 'time')}
+    ${field('airline', 'Airline', i.airline)}
+    ${field('number', 'Flight number', i.number, 'text', '', 'placeholder="e.g. LA 3456"')}
+    ${common(i.status)}`;
+
+  return `
+    ${select('mode', 'Type', TRIP_MODES, i.mode || 'bus')}
+    ${field('title', 'Title', i.title, 'text', '', 'placeholder="e.g. Bus to Paraty"')}
+    ${locField('from', 'From', i.from)}
+    ${locField('to', 'To (optional)', i.to)}
+    ${field('date', 'Date', i.date, 'date')}
+    ${field('time', 'Time', i.time, 'time')}
+    ${field('provider', 'Company / guide', i.provider, 'text', 'full')}
+    ${common(i.status)}`;
+}
+
+function openForm(kind, item = {}, isNew = true) {
+  form.innerHTML = `
+    <header class="m-head"><h2>${KIND[kind].icon} ${isNew ? 'Add' : 'Edit'} ${KIND[kind].label.toLowerCase()}</h2><button type="button" class="x" data-close aria-label="Close">✕</button></header>
+    <div class="m-body grid2">${formFields(kind, item)}</div>
+    <footer class="m-foot">
+      ${isNew ? '' : `<button type="button" class="btn danger" data-delete="${item.id}">Delete</button>`}
+      <span class="form-error"></span><span class="spacer"></span>
+      <button type="button" class="btn ghost" data-close>Cancel</button>
+      <button type="submit" class="btn primary">Save</button>
+    </footer>`;
+  form.dataset.mode = 'item';
+  form.dataset.kind = kind;
+  form.dataset.id = isNew ? '' : item.id;
+  modal.showModal();
+}
+
+function openChooser(date) {
+  form.innerHTML = `
+    <header class="m-head"><h2>Add on ${fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' })}</h2><button type="button" class="x" data-close>✕</button></header>
+    <div class="m-body"><div class="chooser">
+      <button type="button" data-add="stay" data-start="${date}" data-end="${addDays(date, 1)}"><span class="big">🏠</span>Stay</button>
+      <button type="button" data-add="flight" data-date="${date}"><span class="big">✈️</span>Flight</button>
+      <button type="button" data-add="trip" data-date="${date}"><span class="big">🚌</span>Trip</button>
+    </div></div>`;
+  form.dataset.mode = 'chooser';
+  modal.showModal();
+}
+
+function openMenu() {
+  form.innerHTML = `
+    <header class="m-head"><h2>⚙︎ Trip settings</h2><button type="button" class="x" data-close>✕</button></header>
+    <div class="m-body">
+      <div class="grid2">
+        ${field('title', 'Trip name', state.title, 'text', 'full')}
+        ${field('start', 'First night', state.start, 'date')}
+        ${field('end', 'Leave on', state.end, 'date')}
+      </div>
+      <h3 class="section-title">Your data</h3>
+      <p class="muted" style="margin-top:0">Everything is saved in this browser only. Export a file to keep a backup or move to another computer.</p>
+      <div class="menu-list">
+        <button type="button" class="btn" data-action="export">⬇️ Export my plan (file)</button>
+        <button type="button" class="btn" data-action="import">⬆️ Import a plan file</button>
+        <button type="button" class="btn" data-action="load-sample">🇧🇷 Replace with the example itinerary</button>
+        <button type="button" class="btn danger" data-action="start-empty">🗑️ Start from a blank trip</button>
+      </div>
+    </div>
+    <footer class="m-foot"><span class="form-error"></span><span class="spacer"></span>
+      <button type="button" class="btn ghost" data-close>Cancel</button>
+      <button type="submit" class="btn primary">Save settings</button></footer>`;
+  form.dataset.mode = 'settings';
+  modal.showModal();
+}
+
+function formError(msg) { const e = $('.form-error', form); if (e) e.textContent = msg; }
+
+function readLoc(fd, name) {
+  const lat = parseFloat(fd.get(name + '_lat')), lng = parseFloat(fd.get(name + '_lng'));
+  return { label: String(fd.get(name + '_label') || '').trim(), lat: isNaN(lat) ? null : lat, lng: isNaN(lng) ? null : lng };
+}
+
+async function fillMissingCoords(loc) {
+  if (!loc.label || hasLoc(loc)) return loc;
+  try { const r = await geocode(loc.label); if (r[0]) return { ...r[0], label: loc.label }; } catch { /* keep without coords */ }
+  return loc;
+}
+
+async function saveForm() {
+  const fd = new FormData(form);
+  const get = k => String(fd.get(k) || '').trim();
+
+  if (form.dataset.mode === 'settings') {
+    if (!get('start') || !get('end') || get('end') <= get('start')) return formError('"Leave on" must be after the first night.');
+    state.title = get('title') || 'My trip';
+    state.start = get('start'); state.end = get('end');
+    modal.close(); save(); return;
+  }
+
+  const kind = form.dataset.kind, id = form.dataset.id;
+  const base = { kind, status: get('status'), price: get('price'), currency: get('currency'), confirmation: get('confirmation'), url: get('url'), notes: get('notes') };
+  let it;
+  formError('Saving…');
+  if (kind === 'stay') {
+    it = { ...base, name: get('name'), location: await fillMissingCoords(readLoc(fd, 'location')), start: get('start'), end: get('end'), platform: get('platform') };
+    if (!it.start || !it.end) return formError('Please set check-in and check-out.');
+    if (it.end <= it.start) return formError('Check-out must be after check-in.');
+    if (!it.name) it.name = shortLoc(it.location) || 'New stay';
+  } else if (kind === 'flight') {
+    it = { ...base, from: await fillMissingCoords(readLoc(fd, 'from')), to: await fillMissingCoords(readLoc(fd, 'to')), date: get('date'), time: get('time'), arrDate: get('arrDate') || get('date'), arrTime: get('arrTime'), airline: get('airline'), number: get('number') };
+    if (!it.date) return formError('Please set the departure date.');
+    if (it.arrDate < it.date) return formError('Arrival can’t be before departure.');
+  } else {
+    it = { ...base, mode: get('mode'), title: get('title'), from: await fillMissingCoords(readLoc(fd, 'from')), to: await fillMissingCoords(readLoc(fd, 'to')), date: get('date'), time: get('time'), provider: get('provider') };
+    if (!it.date) return formError('Please set the date.');
+  }
+
+  if (id) {
+    const idx = state.items.findIndex(i => i.id === id);
+    if (idx >= 0) state.items[idx] = { ...state.items[idx], ...it };
+  } else {
+    state.items.push({ id: uid(), ...it });
+  }
+  modal.close();
+  save();
+}
+
+/* ---- Place search (OpenStreetMap) ---- */
+async function geocode(q) {
+  const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=en&q=${encodeURIComponent(q)}`);
+  if (!r.ok) throw new Error('Place search failed');
+  const data = await r.json();
+  return data.map(x => ({ label: x.display_name.split(',').slice(0, 3).join(',').trim(), lat: +x.lat, lng: +x.lon }));
+}
+
+async function runGeo(name) {
+  const box = $(`[data-loc="${name}"]`, form);
+  const input = $(`[name="${name}_label"]`, box), status = $('.loc-status', box), list = $('.loc-results', box);
+  const q = input.value.trim();
+  if (!q) { status.textContent = 'Type a place first.'; return; }
+  status.textContent = 'Searching…'; list.innerHTML = '';
+  try {
+    const res = await geocode(q);
+    if (!res.length) { status.textContent = 'Nothing found. Try adding the city or country.'; return; }
+    status.textContent = 'Pick the right one:';
+    list.innerHTML = res.map((r, k) => `<li data-pick="${k}">${esc(r.label)}</li>`).join('');
+    list.onclick = ev => {
+      const li = ev.target.closest('[data-pick]'); if (!li) return;
+      const r = res[+li.dataset.pick];
+      input.value = r.label;
+      $(`[name="${name}_lat"]`, box).value = r.lat;
+      $(`[name="${name}_lng"]`, box).value = r.lng;
+      status.textContent = '📍 Placed on the map';
+      list.innerHTML = '';
+      const nameInput = $('[name="name"]', form);
+      if (name === 'location' && nameInput && !nameInput.value) nameInput.value = r.label.split(',')[0];
+    };
+  } catch {
+    status.textContent = 'Place search is unavailable right now (internet?). You can still save; it will be placed later.';
+  }
+}
+
+/* ============ Events ============ */
+let activeTab = 'calendar';
+function switchTab(tab) {
+  activeTab = tab;
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.id === 'tab-' + tab));
+  if (tab === 'map') setTimeout(() => { renderMap(true); map && map.invalidateSize(); }, 0);
+}
+
+document.addEventListener('click', e => {
+  const t = e.target;
+  const close = t.closest('[data-close]');
+  if (close) { modal.close(); return; }
+
+  const add = t.closest('[data-add]');
+  if (add) {
+    const kind = add.dataset.add;
+    const preset = {};
+    if (add.dataset.start) { preset.start = add.dataset.start; preset.end = add.dataset.end; }
+    if (add.dataset.date) { preset.date = add.dataset.date; preset.arrDate = add.dataset.date; }
+    if (kind === 'stay' && !preset.start) {
+      const last = stays().slice(-1)[0];
+      preset.start = last ? last.end : state.start;
+      preset.end = addDays(preset.start, 7);
+    }
+    if (modal.open) modal.close();
+    openForm(kind, preset, true);
+    return;
+  }
+
+  const edit = t.closest('[data-edit]');
+  if (edit) {
+    const item = state.items.find(i => i.id === edit.dataset.edit);
+    if (item) { if (modal.open) modal.close(); openForm(item.kind, item, false); }
+    return;
+  }
+
+  const del = t.closest('[data-delete]');
+  if (del) {
+    const item = state.items.find(i => i.id === del.dataset.delete);
+    if (item && confirm(`Delete "${itemTitle(item)}"?`)) {
+      state.items = state.items.filter(i => i.id !== item.id);
+      modal.close(); save();
+    }
+    return;
+  }
+
+  const geo = t.closest('[data-geo]');
+  if (geo) { runGeo(geo.dataset.geo); return; }
+
+  const search = t.closest('[data-search]');
+  if (search) {
+    const fd = new FormData(form);
+    const q = String(fd.get('location_label') || fd.get('name') || '').trim();
+    const ci = fd.get('start'), co = fd.get('end');
+    window.open(search.dataset.search === 'airbnb' ? airbnbUrl(q, ci, co) : bookingUrl(q, ci, co), '_blank', 'noopener');
+    return;
+  }
+
+  const tab = t.closest('[data-tab]');
+  if (tab) { switchTab(tab.dataset.tab); return; }
+
+  const focus = t.closest('[data-focus]');
+  if (focus && map) {
+    const s = state.items.find(i => i.id === focus.dataset.focus);
+    if (s && hasLoc(s.location)) map.setView([s.location.lat, s.location.lng], 11);
+    return;
+  }
+
+  const action = t.closest('[data-action]');
+  if (action) { handleAction(action.dataset.action); return; }
+
+  const day = t.closest('[data-day]');
+  if (day) { openChooser(day.dataset.day); return; }
+});
+
+function handleAction(a) {
+  if (a === 'keep-sample') { state.sample = false; save(); }
+  if (a === 'start-empty') {
+    if (!state.items.length || confirm('Remove everything and start from a blank trip?')) {
+      const keep = { title: state.title, start: state.start, end: state.end };
+      state = { ...emptyState(), ...keep };
+      if (modal.open) modal.close();
+      save();
+    }
+  }
+  if (a === 'load-sample') {
+    if (confirm('Replace your current plan with the example itinerary?')) { state = sampleState(); modal.close(); save(); }
+  }
+  if (a === 'export') {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `${(state.title || 'trip').replace(/[^\w-]+/g, '-').toLowerCase()}-plan.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+  if (a === 'import') $('#importFile').click();
+}
+
+$('#importFile').addEventListener('change', async e => {
+  const file = e.target.files[0]; if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    if (!data || !Array.isArray(data.items) || !data.start || !data.end) throw new Error('bad file');
+    state = { ...data, sample: false };
+    if (modal.open) modal.close();
+    save();
+  } catch { alert('This file doesn’t look like a Nomad Planner export.'); }
+  e.target.value = '';
+});
+
+form.addEventListener('submit', e => { e.preventDefault(); saveForm(); });
+form.addEventListener('keydown', e => {
+  const input = e.target.closest('.loc input[type=text]');
+  if (input && e.key === 'Enter') { e.preventDefault(); runGeo(input.closest('[data-loc]').dataset.loc); }
+});
+form.addEventListener('input', e => {
+  const input = e.target.closest('.loc input[type=text]');
+  if (!input) return;
+  const box = input.closest('[data-loc]'), name = box.dataset.loc;
+  $(`[name="${name}_lat"]`, box).value = '';
+  $(`[name="${name}_lng"]`, box).value = '';
+  $('.loc-status', box).textContent = 'Press Find (or Enter) to place it on the map.';
+});
+$('#menuBtn').addEventListener('click', openMenu);
+modal.addEventListener('click', e => { if (e.target === modal) modal.close(); });
+
+render();

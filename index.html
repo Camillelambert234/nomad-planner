@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nomad Planner</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo">🧭</span>
+      <div>
+        <h1 id="tripTitle">Nomad Planner</h1>
+        <div id="tripDates" class="muted"></div>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" data-add="stay">＋ Stay</button>
+      <button class="btn primary" data-add="flight">＋ Flight</button>
+      <button class="btn primary" data-add="trip">＋ Trip</button>
+      <button class="btn ghost" id="menuBtn" title="Settings, import, export">⚙︎</button>
+    </div>
+  </header>
+
+  <div id="banner"></div>
+  <section id="stats" class="stats"></section>
+
+  <main class="layout">
+    <aside class="timeline-wrap">
+      <h2>Itinerary</h2>
+      <div id="timeline"></div>
+    </aside>
+
+    <section class="panel">
+      <nav class="tabs">
+        <button data-tab="calendar" class="active">📅 Calendar</button>
+        <button data-tab="map">🗺️ Map</button>
+        <button data-tab="bookings">🧾 Bookings &amp; budget</button>
+      </nav>
+      <div id="tab-calendar" class="tab active"><div id="calendar" class="calendar"></div></div>
+      <div id="tab-map" class="tab">
+        <div id="map"></div>
+        <div id="mapLegend" class="legend"></div>
+      </div>
+      <div id="tab-bookings" class="tab"><div id="bookings"></div></div>
+    </section>
+  </main>
+
+  <dialog id="modal"><form id="modalForm" novalidate></form></dialog>
+  <input type="file" id="importFile" accept="application/json,.json" hidden>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
