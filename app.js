@@ -570,7 +570,7 @@ function readLoc(fd, name) {
 
 async function fillMissingCoords(loc) {
   if (!loc.label || hasLoc(loc)) return loc;
-  try { const r = await geocode(loc.label); if (r[0]) return { ...r[0], label: loc.label }; } catch { /* keep without coords */ }
+  try { const r = await geocode(loc.label); if (r[0]) return { label: loc.label, lat: r[0].lat, lng: r[0].lng }; } catch { /* keep without coords */ }
   return loc;
 }
 
@@ -614,11 +614,22 @@ async function saveForm() {
 }
 
 /* ---- Place search (OpenStreetMap) ---- */
+const PLACE_ICON = {
+  aerodrome: '✈️', airport: '✈️', bus_station: '🚌', station: '🚆', ferry_terminal: '⛴️',
+  city: '🏙️', town: '🏘️', village: '🏡', hotel: '🏨', hostel: '🏨', guest_house: '🏨', beach: '🏖️',
+};
 async function geocode(q) {
-  const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=en&q=${encodeURIComponent(q)}`);
+  const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&addressdetails=1&accept-language=en&q=${encodeURIComponent(q)}`);
   if (!r.ok) throw new Error('Place search failed');
   const data = await r.json();
-  return data.map(x => ({ label: x.display_name.split(',').slice(0, 3).join(',').trim(), lat: +x.lat, lng: +x.lon }));
+  return data.map(x => {
+    const a = x.address || {};
+    const name = x.name || x.display_name.split(',')[0];
+    const city = a.city || a.town || a.village || a.municipality || a.county || '';
+    // "Name, City, State, Country" without the street, skipping repeats
+    const parts = [name, city, a.state, a.country].filter((p, i, arr) => p && arr.indexOf(p) === i);
+    return { label: parts.join(', '), lat: +x.lat, lng: +x.lon, icon: PLACE_ICON[x.type] || PLACE_ICON[x.addresstype] || '📍' };
+  });
 }
 
 async function runGeo(name) {
@@ -631,7 +642,7 @@ async function runGeo(name) {
     const res = await geocode(q);
     if (!res.length) { status.textContent = 'Nothing found. Try adding the city or country.'; return; }
     status.textContent = 'Pick the right one:';
-    list.innerHTML = res.map((r, k) => `<li data-pick="${k}">${esc(r.label)}</li>`).join('');
+    list.innerHTML = res.map((r, k) => `<li data-pick="${k}">${r.icon} ${esc(r.label)}</li>`).join('');
     list.onclick = ev => {
       const li = ev.target.closest('[data-pick]'); if (!li) return;
       const r = res[+li.dataset.pick];
