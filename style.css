@@ -202,6 +202,11 @@ input:focus, select:focus, textarea:focus { outline: 2px solid color-mix(in srgb
 .loc-results li { padding: 7px 10px; cursor: pointer; font-size: 13px; border-bottom: 1px solid var(--line); }
 .loc-results li:last-child { border-bottom: 0; }
 .loc-results li:hover { background: #f3f1ec; }
+.stops-box { border: 1px dashed var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+.stops-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.stops-box > .btn { align-self: flex-start; }
+.stop { background: #f7f8fa; border-radius: 10px; padding: 10px 12px; }
+.stop-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .search-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .chooser { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .chooser button { padding: 18px 10px; border: 1px solid var(--line); border-radius: 12px; background: #fff; font: inherit; font-weight: 600; cursor: pointer; }
