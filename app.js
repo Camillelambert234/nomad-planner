@@ -2,7 +2,7 @@
 
 /* ============ Constants ============ */
 const STORAGE_KEY = 'nomad-planner-v1';
-const COLORS = ['#0f766e', '#e76f51', '#3a6ea5', '#d99a1e', '#8e5bbf', '#2a9d5c', '#d1495b', '#1d8fb5', '#b5651d', '#5a6b8c'];
+const COLORS = ['#0f766e', '#3a6ea5', '#8e5bbf', '#2a9d5c', '#1d8fb5', '#5a6b8c', '#4d7c0f', '#64748b']; // no orange/pink: kept for Camille/Justine
 const KIND = {
   stay:   { icon: '🏠', label: 'Stay' },
   flight: { icon: '✈️', label: 'Flight' },
@@ -85,9 +85,24 @@ function save() {
 }
 
 /* ============ Derived data ============ */
-const stays = () => state.items.filter(i => i.kind === 'stay' && i.start && i.end).sort((a, b) => a.start.localeCompare(b.start));
+// "Who": each item can belong to one or more people (comma-separated names).
+const PEOPLE = { Camille: '#f97316', Justine: '#ec4899' }; // orange, pink
+const OWNER_COLORS = ['#0f766e', '#6d28d9', '#1d4ed8', '#4d7c0f'];
+let ownerFilter = '';
+const ownersOf = i => String(i.owner || '').split(',').map(x => x.trim()).filter(Boolean);
+const allOwners = () => [...new Set([...Object.keys(PEOPLE), ...state.items.flatMap(ownersOf)])];
+const ownerColor = name => PEOPLE[name] || OWNER_COLORS[Math.max(0, allOwners().indexOf(name) - Object.keys(PEOPLE).length) % OWNER_COLORS.length];
+// Items shown with the current filter. Items without anyone set are shared, so always shown.
+const viewItems = () => ownerFilter ? state.items.filter(i => { const o = ownersOf(i); return !o.length || o.includes(ownerFilter); }) : state.items;
+const shareOwner = (a, b) => { const oa = ownersOf(a), ob = ownersOf(b); return !oa.length || !ob.length || oa.some(x => ob.includes(x)); };
+const whoBadges = i => ownersOf(i).map(n => `<span class="who" style="--oc:${ownerColor(n)}">${esc(n)}</span>`).join('');
+const whoInitials = i => ownersOf(i).map(n => `<i class="ini" style="--oc:${ownerColor(n)}" title="${esc(n)}">${esc(n[0].toUpperCase())}</i>`).join('');
+const stays = () => viewItems().filter(i => i.kind === 'stay' && i.start && i.end).sort((a, b) => a.start.localeCompare(b.start));
 const itemDate = i => (i.kind === 'stay' ? i.start : i.date) || '';
 function stayColor(id) {
+  // A stay for one person takes that person's colour (Camille orange, Justine pink)
+  const item = state.items.find(i => i.id === id), who = item ? ownersOf(item) : [];
+  if (who.length === 1) return ownerColor(who[0]);
   const idx = stays().findIndex(s => s.id === id);
   return COLORS[(idx < 0 ? 0 : idx) % COLORS.length];
 }
@@ -99,7 +114,7 @@ function itemTitle(i) {
 }
 function nightInfo(d) {
   const stay = stays().find(s => s.start <= d && d < s.end);
-  const flight = !stay && state.items.find(i => i.kind === 'flight' && i.date === d && i.arrDate && i.arrDate > d);
+  const flight = !stay && viewItems().find(i => i.kind === 'flight' && i.date === d && i.arrDate && i.arrDate > d);
   return { stay, flight };
 }
 function gaps() {
@@ -114,7 +129,7 @@ function gaps() {
 }
 function overlaps() {
   const s = stays(), res = [];
-  for (let i = 1; i < s.length; i++) if (s[i].start < s[i - 1].end) res.push([s[i - 1], s[i]]);
+  for (let i = 1; i < s.length; i++) for (let j = 0; j < i; j++) if (s[i].start < s[j].end && shareOwner(s[i], s[j])) { res.push([s[j], s[i]]); break; }
   return res;
 }
 function totalNights() { return Math.max(0, diffDays(state.start, state.end)); }
@@ -133,7 +148,7 @@ function totalDistance() {
 }
 function sums(filter = () => true) {
   const out = {};
-  state.items.filter(filter).forEach(i => {
+  viewItems().filter(filter).forEach(i => {
     const v = parseFloat(String(i.price || '').replace(',', '.'));
     if (!isNaN(v)) out[i.currency || 'EUR'] = (out[i.currency || 'EUR'] || 0) + v;
   });
@@ -164,6 +179,7 @@ const stayQuery = s => (s.location && s.location.label) || s.name || '';
 function render() {
   renderHeader();
   renderBanner();
+  renderOwnerBar();
   renderStats();
   renderTimeline();
   renderCalendar();
@@ -187,6 +203,16 @@ function renderBanner() {
     </div>` : '';
 }
 
+function renderOwnerBar() {
+  const owners = allOwners();
+  if (ownerFilter && !owners.includes(ownerFilter)) ownerFilter = '';
+  $('#ownerBar').innerHTML = owners.length ? `
+    <span class="muted">👥 Show:</span>
+    <button class="chip ${ownerFilter ? '' : 'on'}" data-owner="">Everyone</button>
+    ${owners.map(n => `<button class="chip ${ownerFilter === n ? 'on' : ''}" data-owner="${esc(n)}" style="--oc:${ownerColor(n)}"><i class="dot"></i>${esc(n)}</button>`).join('')}
+    ${ownerFilter ? `<span class="muted" style="font-size:12px">Items with no one set are shown for everyone.</span>` : ''}` : '';
+}
+
 function renderStats() {
   const total = totalNights(), covered = coveredNights(), booked = coveredNights(true);
   const g = gaps();
@@ -201,7 +227,7 @@ function renderStats() {
 }
 
 function timelineEntries() {
-  const entries = [...state.items, ...gaps()];
+  const entries = [...viewItems(), ...gaps()];
   return entries.sort((a, b) =>
     (itemDate(a) || a.start || '9999').localeCompare(itemDate(b) || b.start || '9999') ||
     ((a.kind === 'stay' || a.kind === 'gap') - (b.kind === 'stay' || b.kind === 'gap')) ||
@@ -210,7 +236,7 @@ function timelineEntries() {
 
 function renderTimeline() {
   const el = $('#timeline');
-  if (!state.items.length) {
+  if (!viewItems().length) {
     el.innerHTML = `<p class="muted">Nothing yet. Add your first <b>stay</b>, <b>flight</b> or <b>trip</b> with the buttons at the top, or click a day in the calendar.</p>`;
     return;
   }
@@ -236,9 +262,9 @@ function renderTimeline() {
       html += `<div class="tl-item stay" data-edit="${e.id}" style="--c:${stayColor(e.id)}">
         <div class="tl-icon">🏠</div>
         <div class="tl-body">
-          <div class="tl-title">${esc(itemTitle(e))} <span class="badge ${esc(e.status)}">${esc(STATUS[e.status] || 'Idea')}</span></div>
+          <div class="tl-title">${esc(itemTitle(e))} <span class="badge ${esc(e.status)}">${esc(STATUS[e.status] || 'Idea')}</span>${whoBadges(e)}</div>
           <div class="tl-sub">${fmtDate(e.start)} → ${fmtDate(e.end)} · ${nights} night${nights > 1 ? 's' : ''}${e.platform ? ' · ' + esc(PLATFORMS[e.platform] || e.platform) : ''}${e.price ? ' · ' + money(+e.price || 0, e.currency) : ''}</div>
-          ${isOv ? '<div class="tl-sub" style="color:var(--danger)">⚠️ Overlaps with the previous stay</div>' : ''}
+          ${isOv ? '<div class="tl-sub" style="color:var(--danger)">⚠️ Overlaps with another stay for the same person</div>' : ''}
         </div></div>`;
       prevStay = e;
       return;
@@ -250,7 +276,7 @@ function renderTimeline() {
     html += `<div class="tl-item" data-edit="${e.id}">
       <div class="tl-icon">${itemIcon(e)}</div>
       <div class="tl-body">
-        <div class="tl-title">${esc(itemTitle(e))} <span class="badge ${esc(e.status)}">${esc(STATUS[e.status] || 'Idea')}</span></div>
+        <div class="tl-title">${esc(itemTitle(e))} <span class="badge ${esc(e.status)}">${esc(STATUS[e.status] || 'Idea')}</span>${whoBadges(e)}</div>
         <div class="tl-sub">${sub}</div>
       </div></div>`;
   });
@@ -295,18 +321,21 @@ function renderMonth(y, m) {
     if (ds === today) cls += ' today';
 
     let band = '';
-    if (n.stay) {
-      const s = n.stay;
-      const isStart = ds === s.start, isEnd = addDays(ds, 1) === s.end;
-      const showName = isStart || weekStart || d === 1;
-      band = `<div class="band ${isStart ? 'start' : ''} ${isEnd ? 'end' : ''} ${esc(s.status)}" style="--c:${stayColor(s.id)}" data-edit="${s.id}" title="${esc(itemTitle(s))}">${showName ? esc(itemTitle(s)) : '&nbsp;'}</div>`;
+    const nightStays = stays().filter(s => s.start <= ds && ds < s.end);
+    if (nightStays.length) {
+      band = nightStays.map(s => {
+        const isStart = ds === s.start, isEnd = addDays(ds, 1) === s.end;
+        const showName = isStart || weekStart || d === 1;
+        const who = ownersOf(s).join(', ');
+        return `<div class="band ${isStart ? 'start' : ''} ${isEnd ? 'end' : ''} ${esc(s.status)}" style="--c:${stayColor(s.id)}" data-edit="${s.id}" title="${esc(itemTitle(s))}${who ? ' · ' + esc(who) : ''}">${showName ? whoInitials(s) + esc(itemTitle(s)) : '&nbsp;'}</div>`;
+      }).join('');
     } else if (n.flight) {
       band = `<div class="band air" data-edit="${n.flight.id}">✈ night flight</div>`;
     } else if (isNight) {
       band = `<div class="band gapband">No stay</div>`;
     }
-    const events = state.items.filter(i => i.kind !== 'stay' && i.date === ds).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
-    const ev = events.map(e => `<div class="ev" data-edit="${e.id}" title="${esc(itemTitle(e))}">${itemIcon(e)} ${esc(itemTitle(e))}</div>`).join('');
+    const events = viewItems().filter(i => i.kind !== 'stay' && i.date === ds).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
+    const ev = events.map(e => `<div class="ev" data-edit="${e.id}" title="${esc(itemTitle(e))}${ownersOf(e).length ? ' · ' + esc(ownersOf(e).join(', ')) : ''}">${itemIcon(e)} ${whoInitials(e)}${esc(itemTitle(e))}</div>`).join('');
     cells += `<div class="${cls}" data-day="${ds}"><div class="dnum">${d}</div>${band}${ev}</div>`;
   }
   const dow = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(x => `<div>${x}</div>`).join('');
@@ -333,7 +362,7 @@ function renderMap(fit) {
   const ss = stays().filter(s => hasLoc(s.location));
 
   // Flights: dashed grey lines
-  state.items.filter(i => i.kind === 'flight' && hasLoc(i.from) && hasLoc(i.to)).forEach(f => {
+  viewItems().filter(i => i.kind === 'flight' && hasLoc(i.from) && hasLoc(i.to)).forEach(f => {
     const inBrazilish = Math.abs(f.from.lng - f.to.lng) < 40; // skip giant intercontinental lines from the auto-zoom
     const stopPts = (f.stops || []).filter(s => hasLoc(s.place));
     const pts = [f.from, ...stopPts.map(s => s.place), f.to];
@@ -364,13 +393,13 @@ function renderMap(fit) {
     const icon = L.divIcon({ className: 'pin', html: `<div class="pin-in" style="background:${stayColor(s.id)}">${i + 1}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] });
     const nights = diffDays(s.start, s.end);
     L.marker([s.location.lat, s.location.lng], { icon })
-      .bindPopup(`<b>${esc(itemTitle(s))}</b><br>${fmtDate(s.start)} → ${fmtDate(s.end)} · ${nights} night${nights > 1 ? 's' : ''}<br><span class="badge ${esc(s.status)}">${esc(STATUS[s.status] || 'Idea')}</span><br><br><button class="btn small" data-edit="${s.id}">Edit</button>`)
+      .bindPopup(`<b>${esc(itemTitle(s))}</b><br>${fmtDate(s.start)} → ${fmtDate(s.end)} · ${nights} night${nights > 1 ? 's' : ''}<br><span class="badge ${esc(s.status)}">${esc(STATUS[s.status] || 'Idea')}</span>${whoBadges(s)}<br><br><button class="btn small" data-edit="${s.id}">Edit</button>`)
       .addTo(mapLayer);
     bounds.push([s.location.lat, s.location.lng]);
   });
 
   // Trips with two places: dotted line
-  state.items.filter(i => i.kind === 'trip' && hasLoc(i.from) && hasLoc(i.to)).forEach(t => {
+  viewItems().filter(i => i.kind === 'trip' && hasLoc(i.from) && hasLoc(i.to)).forEach(t => {
     L.polyline([[t.from.lat, t.from.lng], [t.to.lat, t.to.lng]], { color: '#94a3b8', weight: 1.5, dashArray: '2 5' })
       .bindTooltip(`${itemIcon(t)} ${esc(itemTitle(t))} · ${fmtDate(t.date)}`)
       .addTo(mapLayer);
@@ -389,7 +418,7 @@ function renderMap(fit) {
 
 /* ---- Bookings & budget ---- */
 function renderBookings() {
-  const all = [...state.items].sort((a, b) => itemDate(a).localeCompare(itemDate(b)));
+  const all = [...viewItems()].sort((a, b) => itemDate(a).localeCompare(itemDate(b)));
   const booked = sums(i => i.status === 'booked');
   const notBooked = sums(i => i.status !== 'booked');
   const toBook = stays().filter(s => s.status !== 'booked');
@@ -399,7 +428,7 @@ function renderBookings() {
     const when = i.kind === 'stay' ? `${fmtDate(i.start)} → ${fmtDate(i.end)}` : `${fmtDate(i.date)}${i.time ? ' ' + esc(i.time) : ''}`;
     const link = i.url ? `<a href="${esc(i.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Open ↗</a>` : '';
     return `<tr class="clickable" data-edit="${i.id}">
-      <td>${when}</td><td>${itemIcon(i)} ${esc(itemTitle(i))}</td><td>${esc(where)}</td>
+      <td>${when}</td><td>${itemIcon(i)} ${esc(itemTitle(i))}</td><td>${whoBadges(i)}</td><td>${esc(where)}</td>
       <td><span class="badge ${esc(i.status)}">${esc(STATUS[i.status] || 'Idea')}</span></td>
       <td>${esc(i.confirmation || '')}</td><td>${link}</td>
       <td class="num">${i.price ? money(parseFloat(i.price) || 0, i.currency) : ''}</td></tr>`;
@@ -435,8 +464,8 @@ function renderBookings() {
 
     <h3 class="section-title">🧾 Everything</h3>
     <div class="table-wrap"><table>
-      <thead><tr><th>When</th><th>What</th><th>Platform / company</th><th>Status</th><th>Confirmation #</th><th>Link</th><th class="num">Price</th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="7" class="muted">Nothing yet.</td></tr>'}</tbody>
+      <thead><tr><th>When</th><th>What</th><th>Who</th><th>Platform / company</th><th>Status</th><th>Confirmation #</th><th>Link</th><th class="num">Price</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="8" class="muted">Nothing yet.</td></tr>'}</tbody>
     </table></div>`;
 }
 
@@ -497,6 +526,14 @@ function stopsSummary(f) {
   }).join(', ');
 }
 
+function ownerField(i) {
+  const names = Object.keys(PEOPLE);
+  const opts = { '': '— Not set', ...Object.fromEntries(names.map(n => [n, n])), [names.join(', ')]: `Both (${names.join(' + ')})` };
+  const cur = ownersOf(i).join(', ');
+  if (cur && !(cur in opts)) opts[cur] = cur; // keep any other value already saved
+  return select('owner', 'Who', opts, cur, 'full');
+}
+
 function formFields(kind, i) {
   const common = (status) => `
     ${select('status', 'Status', STATUS, status || 'idea')}
@@ -506,6 +543,7 @@ function formFields(kind, i) {
     ${textarea('notes', 'Notes', i.notes)}`;
 
   if (kind === 'stay') return `
+    ${ownerField(i)}
     ${field('name', 'Name', i.name, 'text', 'full', 'placeholder="e.g. Rio – Copacabana flat"')}
     ${locField('location', 'Where', i.location)}
     ${field('start', 'Check-in', i.start, 'date')}
@@ -519,6 +557,7 @@ function formFields(kind, i) {
     ${common(i.status)}`;
 
   if (kind === 'flight') return `
+    ${ownerField(i)}
     ${locField('from', 'From (airport or city)', i.from)}
     ${locField('to', 'To (airport or city)', i.to)}
     ${field('date', 'Departure date', i.date, 'date')}
@@ -535,6 +574,7 @@ function formFields(kind, i) {
     ${common(i.status)}`;
 
   return `
+    ${ownerField(i)}
     ${select('mode', 'Type', TRIP_MODES, i.mode || 'bus')}
     ${field('title', 'Title', i.title, 'text', '', 'placeholder="e.g. Bus to Paraty"')}
     ${locField('from', 'From', i.from)}
@@ -623,7 +663,8 @@ async function saveForm() {
   }
 
   const kind = form.dataset.kind, id = form.dataset.id;
-  const base = { kind, status: get('status'), price: get('price'), currency: get('currency'), confirmation: get('confirmation'), url: get('url'), notes: get('notes') };
+  const owner = get('owner').split(',').map(x => x.trim()).filter(Boolean).join(', ');
+  const base = { kind, owner, status: get('status'), price: get('price'), currency: get('currency'), confirmation: get('confirmation'), url: get('url'), notes: get('notes') };
   let it;
   formError('Saving…');
   if (kind === 'stay') {
@@ -647,6 +688,7 @@ async function saveForm() {
     if (!it.date) return formError('Please set the date.');
   }
 
+  if (owner) state.lastOwner = owner;
   if (id) {
     const idx = state.items.findIndex(i => i.id === id);
     if (idx >= 0) state.items[idx] = { ...state.items[idx], ...it };
@@ -728,6 +770,7 @@ document.addEventListener('click', e => {
       preset.start = last ? last.end : state.start;
       preset.end = addDays(preset.start, 7);
     }
+    preset.owner = ownerFilter || state.lastOwner || '';
     if (modal.open) modal.close();
     openForm(kind, preset, true);
     return;
@@ -757,6 +800,9 @@ document.addEventListener('click', e => {
   }
   const rmStop = t.closest('[data-remove-stop]');
   if (rmStop) { rmStop.closest('[data-stop]').remove(); renumberStops(); return; }
+
+  const ownerBtn = t.closest('[data-owner]');
+  if (ownerBtn) { ownerFilter = ownerBtn.dataset.owner; render(); if (activeTab === 'map') renderMap(true); return; }
 
   const geo = t.closest('[data-geo]');
   if (geo) { runGeo(geo.dataset.geo); return; }
