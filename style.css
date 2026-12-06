@@ -64,6 +64,17 @@ a { color: var(--primary); }
 .stat .l { color: var(--muted); font-size: 12px; }
 .stat.warn .v { color: var(--gap-ink); }
 
+/* Who / owners */
+.owner-bar { max-width: 1500px; margin: 12px auto 0; padding: 0 16px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.owner-bar:empty { display: none; }
+.chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; color: var(--ink); }
+.chip.small { padding: 2px 10px; font-size: 12px; }
+.chip.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.chip .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--oc, var(--primary)); display: inline-block; }
+.who { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; color: var(--oc); background: color-mix(in srgb, var(--oc) 12%, white); border: 1px solid color-mix(in srgb, var(--oc) 30%, white); }
+.ini { font-style: normal; font-size: 9px; font-weight: 700; width: 14px; height: 14px; line-height: 14px; text-align: center; border-radius: 50%; background: #fff; color: var(--oc); display: inline-block; margin-right: 3px; vertical-align: 1px; }
+.ev .ini { background: var(--oc); color: #fff; }
+
 /* Layout */
 .layout {
   max-width: 1500px; margin: 0 auto; padding: 14px 16px 40px;
