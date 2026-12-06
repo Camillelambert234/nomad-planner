@@ -6,6 +6,12 @@
   <title>Nomad Planner</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
   <link rel="stylesheet" href="style.css">
+  <script>
+    // GitHub Pages lets browsers reuse files for 10 minutes. Re-check the app files on
+    // every visit (a quick "not modified" answer when nothing changed) so updates show at once.
+    window.__freshAssets = Promise.all(['style.css', 'app.js'].map(f =>
+      fetch(f, { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(f); return r.text(); })));
+  </script>
 </head>
 <body>
   <header class="top">
@@ -53,6 +59,13 @@
   <input type="file" id="importFile" accept="application/json,.json" hidden>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-  <script src="app.js"></script>
+  <script>
+    window.__freshAssets.then(([css, js]) => {
+      const style = document.createElement('style'); style.textContent = css; document.head.appendChild(style);
+      const script = document.createElement('script'); script.textContent = js; document.body.appendChild(script);
+    }).catch(() => { // offline or blocked: fall back to the normal files
+      const script = document.createElement('script'); script.src = 'app.js'; document.body.appendChild(script);
+    });
+  </script>
 </body>
 </html>
