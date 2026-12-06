@@ -40,47 +40,32 @@ function money(amount, currency) {
   catch { return `${Math.round(amount)} ${currency || ''}`; }
 }
 
-/* ============ Example data ============ */
+/* ============ Default trip ============ */
+// The real Brazil 2027 trip, dates and places only. This file is public, so it
+// holds no confirmation codes, prices, hosts, flight numbers or exact addresses:
+// those stay in the owner's browser (import the private plan file via ⚙︎).
+const SAMPLE_VERSION = 3;
 function sampleState() {
   const P = (label, lat, lng) => ({ label, lat, lng });
   const p = {
-    cdg: P('Paris Charles de Gaulle (CDG), France', 49.0097, 2.5479),
-    gig: P('Rio de Janeiro Galeão (GIG), Brazil', -22.8090, -43.2506),
-    rio: P('Rio de Janeiro, Brazil', -22.9068, -43.1729),
-    paraty: P('Paraty, Rio de Janeiro, Brazil', -23.2178, -44.7131),
-    ilha: P('Abraão, Ilha Grande, Brazil', -23.1430, -44.1690),
-    fln: P('Florianópolis Airport (FLN), Brazil', -27.6703, -48.5525),
-    floripa: P('Florianópolis, Santa Catarina, Brazil', -27.5954, -48.5480),
-    ssa: P('Salvador Airport (SSA), Brazil', -12.9086, -38.3225),
+    bru: P('Brussels Airport (BRU), Belgium', 50.9010, 4.4844),
+    mad: P('Madrid Barajas Airport (MAD), Spain', 40.4936, -3.5668),
+    ssa: P('Salvador Airport (SSA), Salvador, Bahia, Brazil', -12.9086, -38.3225),
+    rec: P('Recife Airport (REC), Recife, Pernambuco, Brazil', -8.1265, -34.9236),
+    pipa: P('Praia da Pipa, Tibau do Sul, Brazil', -6.2290, -35.0560),
     salvador: P('Salvador, Bahia, Brazil', -12.9777, -38.5016),
-    lencois: P('Lençóis, Chapada Diamantina, Brazil', -12.5630, -41.3890),
-    forA: P('Fortaleza Airport (FOR), Brazil', -3.7763, -38.5326),
-    fortaleza: P('Fortaleza, Ceará, Brazil', -3.7319, -38.5267),
-    jeri: P('Jericoacoara, Ceará, Brazil', -2.7975, -40.5137),
+    recife: P('Recife, Pernambuco, Brazil', -8.0476, -34.8770),
   };
+  // Route: Salvador → Recife → Pipa. Salvador and Recife have no accommodation booked yet.
   const items = [
-    { kind: 'flight', from: p.cdg, to: p.gig, date: '2027-01-29', time: '22:30', arrDate: '2027-01-30', arrTime: '05:45', airline: 'Example airline', status: 'idea', currency: 'EUR', notes: 'Example: replace with your real flight.' },
-    { kind: 'stay', name: 'Rio de Janeiro', location: p.rio, start: '2027-01-30', end: '2027-02-13', status: 'shortlisted', platform: 'airbnb', price: '6500', currency: 'BRL', notes: 'Carnival is 6–9 Feb 2027: book early, prices spike.' },
-    { kind: 'trip', mode: 'bus', title: 'Bus to Paraty', from: p.rio, to: p.paraty, date: '2027-02-13', time: '09:00', provider: 'Costa Verde', price: '150', currency: 'BRL', status: 'idea' },
-    { kind: 'stay', name: 'Paraty', location: p.paraty, start: '2027-02-13', end: '2027-02-20', status: 'idea', platform: 'booking', price: '2100', currency: 'BRL' },
-    { kind: 'trip', mode: 'ferry', title: 'Transfer + boat to Ilha Grande', from: p.paraty, to: p.ilha, date: '2027-02-20', time: '10:00', price: '180', currency: 'BRL', status: 'idea' },
-    { kind: 'stay', name: 'Ilha Grande', location: p.ilha, start: '2027-02-20', end: '2027-02-27', status: 'idea', platform: 'booking', price: '1900', currency: 'BRL' },
-    { kind: 'trip', mode: 'ferry', title: 'Boat + bus back to Rio', from: p.ilha, to: p.rio, date: '2027-02-27', time: '11:00', price: '160', currency: 'BRL', status: 'idea', notes: 'No place to sleep tonight yet: see the red warning.' },
-    { kind: 'flight', from: p.gig, to: p.fln, date: '2027-02-28', time: '09:15', arrDate: '2027-02-28', arrTime: '10:50', status: 'idea', price: '550', currency: 'BRL' },
-    { kind: 'stay', name: 'Florianópolis', location: p.floripa, start: '2027-02-28', end: '2027-03-21', status: 'idea', platform: 'airbnb', price: '7800', currency: 'BRL', notes: '3 weeks: good base for remote work.' },
-    { kind: 'flight', from: p.fln, to: p.ssa, date: '2027-03-21', time: '12:00', arrDate: '2027-03-21', arrTime: '14:40', status: 'idea', price: '700', currency: 'BRL' },
-    { kind: 'stay', name: 'Salvador', location: p.salvador, start: '2027-03-21', end: '2027-04-04', status: 'idea', platform: 'airbnb', price: '4300', currency: 'BRL' },
-    { kind: 'trip', mode: 'bus', title: 'Bus to Lençóis', from: p.salvador, to: p.lencois, date: '2027-04-04', time: '07:00', provider: 'Rápido Federal', price: '190', currency: 'BRL', status: 'idea' },
-    { kind: 'stay', name: 'Chapada Diamantina', location: p.lencois, start: '2027-04-04', end: '2027-04-11', status: 'idea', platform: 'booking', price: '1600', currency: 'BRL' },
-    { kind: 'trip', mode: 'bus', title: 'Bus back to Salvador', from: p.lencois, to: p.salvador, date: '2027-04-11', time: '06:00', price: '190', currency: 'BRL', status: 'idea' },
-    { kind: 'flight', from: p.ssa, to: p.forA, date: '2027-04-11', time: '16:30', arrDate: '2027-04-11', arrTime: '18:20', status: 'idea', price: '600', currency: 'BRL' },
-    { kind: 'stay', name: 'Fortaleza (1 night)', location: p.fortaleza, start: '2027-04-11', end: '2027-04-12', status: 'idea', platform: 'booking', price: '300', currency: 'BRL' },
-    { kind: 'trip', mode: 'car', title: 'Transfer to Jericoacoara', from: p.fortaleza, to: p.jeri, date: '2027-04-12', time: '08:00', price: '250', currency: 'BRL', status: 'idea' },
-    { kind: 'stay', name: 'Jericoacoara', location: p.jeri, start: '2027-04-12', end: '2027-04-29', status: 'idea', platform: 'airbnb', price: '5100', currency: 'BRL' },
-    { kind: 'trip', mode: 'car', title: 'Transfer to Fortaleza airport', from: p.jeri, to: p.forA, date: '2027-04-29', time: '10:00', price: '250', currency: 'BRL', status: 'idea' },
-    { kind: 'flight', from: p.forA, to: p.cdg, date: '2027-04-29', time: '21:00', arrDate: '2027-04-30', arrTime: '12:30', status: 'idea', currency: 'EUR', notes: 'Example: replace with your real flight home.' },
+    { id: 'plan-stay-salvador', kind: 'stay', name: 'Salvador', location: p.salvador, start: '2027-01-30', end: '2027-02-06', status: 'idea', notes: 'No accommodation booked yet.' },
+    { id: 'plan-stay-recife', kind: 'stay', name: 'Recife', location: p.recife, start: '2027-02-06', end: '2027-02-09', status: 'idea', notes: 'No accommodation booked yet.' },
+    { id: 'gm-flight-bru-ssa', kind: 'flight', from: p.bru, to: p.ssa, stops: [{ place: p.mad, arrDate: '2027-01-30', arrTime: '13:15', depDate: '2027-01-30', depTime: '16:40' }], date: '2027-01-30', time: '10:45', arrDate: '2027-01-30', arrTime: '21:45', status: 'booked' },
+    { id: 'gm-flight-ssa-rec', kind: 'flight', from: p.ssa, to: p.rec, stops: [], date: '2027-02-06', time: '19:35', arrDate: '2027-02-06', arrTime: '20:50', status: 'booked' },
+    { id: 'gm-stay-marmore', kind: 'stay', name: 'Pipa – Casa de Marmore', location: p.pipa, start: '2027-02-09', end: '2027-03-12', status: 'booked', platform: 'airbnb' },
+    { id: 'gm-stay-centro', kind: 'stay', name: 'Pipa – centro', location: p.pipa, start: '2027-02-09', end: '2027-03-12', status: 'booked', platform: 'airbnb' },
   ];
-  return { title: 'Brazil 2027', start: '2027-01-30', end: '2027-04-30', sample: true, items: items.map(i => ({ id: uid(), ...i })) };
+  return { title: 'Brazil 2027', start: '2027-01-30', end: '2027-04-30', sample: true, sampleVersion: SAMPLE_VERSION, items };
 }
 const emptyState = () => ({ title: 'Brazil 2027', start: '2027-01-30', end: '2027-04-30', sample: false, items: [] });
 
@@ -89,7 +74,8 @@ let state = load();
 function load() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) { const s = JSON.parse(raw); if (s && Array.isArray(s.items)) return s; }
+    if (raw) { const s = JSON.parse(raw); if (s && Array.isArray(s.items) && !(s.sample && s.sampleVersion !== SAMPLE_VERSION)) return s; }  // an untouched old example is replaced by the new default trip
+
   } catch { /* storage unavailable: fall back to example */ }
   return sampleState();
 }
@@ -194,9 +180,9 @@ function renderHeader() {
 function renderBanner() {
   $('#banner').innerHTML = state.sample ? `
     <div class="banner">
-      <span>👋 This is an <b>example itinerary</b> to show what the planner does. Edit anything, or start from a blank trip.</span>
+      <span>🇧🇷 This is the <b>Brazil 2027 trip</b>, dates and places only. Booking details stay private: import your plan file with ⚙︎ to see them.</span>
       <span class="spacer"></span>
-      <button class="btn small" data-action="keep-sample">Keep it and edit</button>
+      <button class="btn small" data-action="keep-sample">OK, hide this</button>
       <button class="btn small" data-action="start-empty">Start empty</button>
     </div>` : '';
 }
@@ -601,7 +587,7 @@ function openMenu() {
       <div class="menu-list">
         <button type="button" class="btn" data-action="export">⬇️ Export my plan (file)</button>
         <button type="button" class="btn" data-action="import">⬆️ Import a plan file</button>
-        <button type="button" class="btn" data-action="load-sample">🇧🇷 Replace with the example itinerary</button>
+        <button type="button" class="btn" data-action="load-sample">🇧🇷 Reset to the Brazil 2027 trip (dates &amp; places)</button>
         <button type="button" class="btn danger" data-action="start-empty">🗑️ Start from a blank trip</button>
       </div>
     </div>
@@ -812,7 +798,7 @@ function handleAction(a) {
     }
   }
   if (a === 'load-sample') {
-    if (confirm('Replace your current plan with the example itinerary?')) { state = sampleState(); modal.close(); save(); }
+    if (confirm('Replace your current plan with the Brazil 2027 trip (dates and places only)?')) { state = sampleState(); modal.close(); save(); }
   }
   if (a === 'export') {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
