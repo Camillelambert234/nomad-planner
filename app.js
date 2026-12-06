@@ -259,6 +259,7 @@ function renderTimeline() {
     }
     const sub = e.kind === 'flight'
       ? `${fmtDate(e.date)}${e.time ? ' · ' + esc(e.time) : ''}${e.arrTime ? ' → ' + esc(e.arrTime) + (e.arrDate && e.arrDate !== e.date ? ' (+' + diffDays(e.date, e.arrDate) + 'd)' : '') : ''}${e.airline ? ' · ' + esc(e.airline) : ''}${e.number ? ' ' + esc(e.number) : ''}`
+        + `<br>${(e.stops || []).length ? `🔁 ${e.stops.length} stop${e.stops.length > 1 ? 's' : ''}, ${esc(stopsSummary(e))}` : 'Direct'}`
       : `${fmtDate(e.date)}${e.time ? ' · ' + esc(e.time) : ''}${e.provider ? ' · ' + esc(e.provider) : ''}${hasLoc(e.from) && hasLoc(e.to) ? ' · ' + fmtKm(km(e.from, e.to)) : ''}`;
     html += `<div class="tl-item" data-edit="${e.id}">
       <div class="tl-icon">${itemIcon(e)}</div>
@@ -348,9 +349,19 @@ function renderMap(fit) {
   // Flights: dashed grey lines
   state.items.filter(i => i.kind === 'flight' && hasLoc(i.from) && hasLoc(i.to)).forEach(f => {
     const inBrazilish = Math.abs(f.from.lng - f.to.lng) < 40; // skip giant intercontinental lines from the auto-zoom
-    L.polyline([[f.from.lat, f.from.lng], [f.to.lat, f.to.lng]], { color: '#64748b', weight: 2, dashArray: '6 8' })
-      .bindTooltip(`✈️ ${esc(itemTitle(f))} · ${fmtDate(f.date)} · ${fmtKm(km(f.from, f.to))}`)
+    const stopPts = (f.stops || []).filter(s => hasLoc(s.place));
+    const pts = [f.from, ...stopPts.map(s => s.place), f.to];
+    let dist = 0; for (let k = 1; k < pts.length; k++) dist += km(pts[k - 1], pts[k]);
+    const via = stopsSummary(f);
+    L.polyline(pts.map(p => [p.lat, p.lng]), { color: '#64748b', weight: 2, dashArray: '6 8' })
+      .bindTooltip(`✈️ ${esc(itemTitle(f))} · ${fmtDate(f.date)} · ${fmtKm(dist)}${via ? '<br>' + esc(via) : ''}`)
       .addTo(mapLayer);
+    stopPts.forEach(s => {
+      const m = layoverMinutes(s);
+      L.circleMarker([s.place.lat, s.place.lng], { radius: 5, color: '#fff', weight: 2, fillColor: '#64748b', fillOpacity: 1 })
+        .bindTooltip(`🔁 Stop: ${esc(shortLoc(s.place))}${m !== null ? ' · ' + fmtDuration(Math.max(0, m)) : ''}`)
+        .addTo(mapLayer);
+    });
     if (inBrazilish) bounds.push([f.from.lat, f.from.lng], [f.to.lat, f.to.lng]);
   });
 
@@ -465,6 +476,41 @@ const locField = (name, label, loc) => `
     </div>
   </div>`;
 
+function stopRow(s = {}, n = 1, flightDate = '') {
+  const key = uid();
+  return `
+    <div class="stop" data-stop="${key}">
+      <div class="stop-head"><b class="stop-n">Stop ${n}</b><button type="button" class="btn small danger" data-remove-stop>Remove</button></div>
+      <div class="grid2">
+        ${locField(`stop_${key}`, 'Airport', s.place)}
+        ${field(`stop_${key}_arrDate`, 'Land on', s.arrDate || flightDate, 'date')}
+        ${field(`stop_${key}_arrTime`, 'Land at', s.arrTime, 'time')}
+        ${field(`stop_${key}_depDate`, 'Take off on', s.depDate || s.arrDate || flightDate, 'date')}
+        ${field(`stop_${key}_depTime`, 'Take off at', s.depTime, 'time')}
+        ${field(`stop_${key}_number`, 'Next flight number', s.number, 'text', 'full', 'placeholder="e.g. TP 73"')}
+      </div>
+    </div>`;
+}
+function renumberStops() {
+  form.querySelectorAll('.stop .stop-n').forEach((el, k) => { el.textContent = `Stop ${k + 1}`; });
+}
+// Minutes between landing and taking off at a stop (null if times are missing)
+function layoverMinutes(s) {
+  if (!s.arrDate || !s.arrTime || !s.depDate || !s.depTime) return null;
+  const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  return diffDays(s.arrDate, s.depDate) * 1440 + toMin(s.depTime) - toMin(s.arrTime);
+}
+const fmtDuration = min => `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}`;
+function stopsSummary(f) {
+  const stops = f.stops || [];
+  if (!stops.length) return '';
+  return 'via ' + stops.map(s => {
+    const m = layoverMinutes(s);
+    const warn = m !== null && m < 60 ? ' ⚠️ short connection' : '';
+    return `${shortLoc(s.place) || '?'}${m !== null ? ` (${fmtDuration(Math.max(0, m))}${warn})` : ''}`;
+  }).join(', ');
+}
+
 function formFields(kind, i) {
   const common = (status) => `
     ${select('status', 'Status', STATUS, status || 'idea')}
@@ -494,7 +540,12 @@ function formFields(kind, i) {
     ${field('arrDate', 'Arrival date', i.arrDate, 'date')}
     ${field('arrTime', 'Arrival time', i.arrTime, 'time')}
     ${field('airline', 'Airline', i.airline)}
-    ${field('number', 'Flight number', i.number, 'text', '', 'placeholder="e.g. LA 3456"')}
+    ${field('number', 'Flight number (first flight)', i.number, 'text', '', 'placeholder="e.g. LA 3456"')}
+    <div class="full stops-box">
+      <div class="stops-head"><b>Stops / layovers</b><span class="muted" style="font-size:12px">Direct flight? Leave this empty.</span></div>
+      <div id="stops">${(i.stops || []).map((s, k) => stopRow(s, k + 1, i.date)).join('')}</div>
+      <button type="button" class="btn small" data-add-stop>＋ Add a stop</button>
+    </div>
     ${common(i.status)}`;
 
   return `
@@ -595,7 +646,14 @@ async function saveForm() {
     if (it.end <= it.start) return formError('Check-out must be after check-in.');
     if (!it.name) it.name = shortLoc(it.location) || 'New stay';
   } else if (kind === 'flight') {
-    it = { ...base, from: await fillMissingCoords(readLoc(fd, 'from')), to: await fillMissingCoords(readLoc(fd, 'to')), date: get('date'), time: get('time'), arrDate: get('arrDate') || get('date'), arrTime: get('arrTime'), airline: get('airline'), number: get('number') };
+    const stops = [];
+    for (const row of form.querySelectorAll('[data-stop]')) {
+      const k = `stop_${row.dataset.stop}`;
+      const place = await fillMissingCoords(readLoc(fd, k));
+      if (!place.label) continue; // empty stop row: ignore
+      stops.push({ place, arrDate: get(`${k}_arrDate`), arrTime: get(`${k}_arrTime`), depDate: get(`${k}_depDate`), depTime: get(`${k}_depTime`), number: get(`${k}_number`) });
+    }
+    it = { ...base, from: await fillMissingCoords(readLoc(fd, 'from')), to: await fillMissingCoords(readLoc(fd, 'to')), stops, date: get('date'), time: get('time'), arrDate: get('arrDate') || get('date'), arrTime: get('arrTime'), airline: get('airline'), number: get('number') };
     if (!it.date) return formError('Please set the departure date.');
     if (it.arrDate < it.date) return formError('Arrival can’t be before departure.');
   } else {
@@ -705,6 +763,14 @@ document.addEventListener('click', e => {
     }
     return;
   }
+
+  if (t.closest('[data-add-stop]')) {
+    const box = $('#stops', form);
+    box.insertAdjacentHTML('beforeend', stopRow({}, box.children.length + 1, String(new FormData(form).get('date') || '')));
+    return;
+  }
+  const rmStop = t.closest('[data-remove-stop]');
+  if (rmStop) { rmStop.closest('[data-stop]').remove(); renumberStops(); return; }
 
   const geo = t.closest('[data-geo]');
   if (geo) { runGeo(geo.dataset.geo); return; }
