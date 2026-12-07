@@ -434,8 +434,8 @@ function sampleState() {
   const items = [
     { id: 'plan-stay-salvador', kind: 'stay', name: 'Salvador', location: p.salvador, start: '2027-01-30', end: '2027-02-06', status: 'idea', notes: 'No accommodation booked yet.' },
     { id: 'plan-stay-recife', kind: 'stay', name: 'Recife', location: p.recife, start: '2027-02-06', end: '2027-02-09', status: 'idea', notes: 'No accommodation booked yet.' },
-    { id: 'gm-flight-bru-ssa', kind: 'flight', from: p.bru, to: p.ssa, stops: [{ place: p.mad, arrDate: '2027-01-30', arrTime: '13:15', depDate: '2027-01-30', depTime: '16:40' }], date: '2027-01-30', time: '10:45', arrDate: '2027-01-30', arrTime: '21:45', status: 'booked' },
-    { id: 'gm-flight-ssa-rec', kind: 'flight', from: p.ssa, to: p.rec, stops: [], date: '2027-02-06', time: '19:35', arrDate: '2027-02-06', arrTime: '20:50', status: 'booked' },
+    { id: 'gm-flight-bru-ssa', kind: 'flight', owner: 'Camille', from: p.bru, to: p.ssa, stops: [{ place: p.mad, arrDate: '2027-01-30', arrTime: '13:15', depDate: '2027-01-30', depTime: '16:40' }], date: '2027-01-30', time: '10:45', arrDate: '2027-01-30', arrTime: '21:45', status: 'booked' },
+    { id: 'gm-flight-ssa-rec', kind: 'flight', owner: 'Camille, Justine', from: p.ssa, to: p.rec, stops: [], date: '2027-02-06', time: '19:35', arrDate: '2027-02-06', arrTime: '20:50', status: 'booked' },
     { id: 'gm-stay-marmore', kind: 'stay', name: 'Pipa – Casa de Marmore', location: p.pipa, start: '2027-02-09', end: '2027-03-12', status: 'booked', platform: 'airbnb' },
     { id: 'gm-stay-centro', kind: 'stay', name: 'Pipa – centro', location: p.pipa, start: '2027-02-09', end: '2027-03-12', status: 'booked', platform: 'airbnb' },
   ];
@@ -460,6 +460,9 @@ if (!state.planAfterPipa && state.items.some(i => i.id === 'gm-flight-bru-ssa'))
   state.planAfterPipa = true;
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* ignore */ }
 }
+// Who is on the booked flights (from the booking emails). Only fills an empty "Who", never overwrites.
+const KNOWN_OWNERS = { 'gm-flight-bru-ssa': 'Camille', 'gm-flight-ssa-rec': 'Camille, Justine' };
+state.items.forEach(i => { if (KNOWN_OWNERS[i.id] && !i.owner) i.owner = KNOWN_OWNERS[i.id]; });
 function save() {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* ignore */ }
   render();
@@ -577,7 +580,7 @@ function renderPhotos() {
   const withAlbum = items.filter(i => safeUrl(i.album));
   const withoutStays = items.filter(i => !safeUrl(i.album) && i.kind === 'stay');
   const when = i => i.kind === 'stay' ? `${fmtDate(i.start)} → ${fmtDate(i.end)}` : fmtDate(i.date);
-  $('#photos').innerHTML = `
+  $('#photos').innerHTML = localGalleryHtml() + `
     <div class="note">📷 Create a <b>shared album</b> in Google Photos or iCloud for each place, paste its link in the stay (or flight, trip), and it shows up here.
       Anyone you give the album link to can see the photos, and add theirs if you allow it in the album settings. The photos themselves stay in Google Photos / iCloud.</div>
     ${withAlbum.length ? `<div class="albums">${withAlbum.map(i => `
@@ -765,6 +768,7 @@ function renderMonth(y, m) {
 /* ---- Map ---- */
 let map = null, mapLayer = null;
 function renderMap(fit) {
+  renderMapToolbar();
   if (typeof L === 'undefined') {
     $('#map').innerHTML = '<p class="muted" style="padding:20px">The map could not load (no internet connection?).</p>';
     return;
@@ -817,6 +821,8 @@ function renderMap(fit) {
       .addTo(mapLayer);
     bounds.push([s.location.lat, s.location.lng]);
   });
+
+  drawLiveLayers();
 
   // Trips with two places: dotted line
   viewItems().filter(i => i.kind === 'trip' && hasLoc(i.from) && hasLoc(i.to)).forEach(t => {
@@ -1166,6 +1172,195 @@ async function runGeo(name) {
   }
 }
 
+/* ============ Live map: my position + my photos (this device only) ============ */
+const TRACK_KEY = 'nomad-planner-track', FOLLOW_KEY = 'nomad-planner-follow';
+let here = null, watchId = null, liveStatus = '';
+let localPhotos = []; // { id, thumb, lat, lng, date, source, addedAt }
+const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full or blocked */ } };
+
+// --- Photo storage (IndexedDB: small "meta" records with a thumbnail, full images apart)
+const PhotoDB = (() => {
+  let dbp = null;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('nomad-planner', 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore('meta', { keyPath: 'id' }); r.result.createObjectStore('blobs'); };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }));
+  const run = async (store, mode, fn) => {
+    const db = await open();
+    return new Promise((res, rej) => {
+      const t = db.transaction(store, mode), req = fn(t.objectStore(store));
+      t.oncomplete = () => res(req && 'result' in req ? req.result : undefined);
+      t.onerror = () => rej(t.error);
+    });
+  };
+  return {
+    all: () => run('meta', 'readonly', st => st.getAll()),
+    blob: id => run('blobs', 'readonly', st => st.get(id)),
+    put: async (meta, blob) => { await run('blobs', 'readwrite', st => st.put(blob, meta.id)); await run('meta', 'readwrite', st => st.put(meta)); },
+    del: async id => { await run('meta', 'readwrite', st => st.delete(id)); await run('blobs', 'readwrite', st => st.delete(id)); },
+  };
+})();
+
+// --- Read where/when a JPEG photo was taken (EXIF GPS + date)
+function readExif(buf) {
+  const v = new DataView(buf);
+  if (v.byteLength < 4 || v.getUint16(0) !== 0xFFD8) return {};
+  let off = 2;
+  while (off + 4 <= v.byteLength) {
+    const marker = v.getUint16(off), size = v.getUint16(off + 2);
+    if (marker === 0xFFE1 && off + 10 <= v.byteLength && v.getUint32(off + 4) === 0x45786966) return parseTiff(v, off + 10);
+    if ((marker & 0xFF00) !== 0xFF00 || marker === 0xFFDA) break;
+    off += 2 + size;
+  }
+  return {};
+}
+function parseTiff(v, start) {
+  const out = {};
+  try {
+    const little = v.getUint16(start) === 0x4949;
+    const u16 = o => v.getUint16(start + o, little), u32 = o => v.getUint32(start + o, little);
+    const ifd = o => { const tags = {}, n = u16(o); for (let k = 0; k < n; k++) { const e = o + 2 + k * 12; tags[u16(e)] = { count: u32(e + 4), at: e + 8 }; } return tags; };
+    const ascii = t => { const o = t.count > 4 ? u32(t.at) : t.at; let str = ''; for (let k = 0; k < t.count - 1; k++) str += String.fromCharCode(v.getUint8(start + o + k)); return str; };
+    const rat = o => u32(o) / u32(o + 4);
+    const dms = t => { const o = u32(t.at); return rat(o) + rat(o + 8) / 60 + rat(o + 16) / 3600; };
+    const ifd0 = ifd(u32(4));
+    if (ifd0[0x8769]) { const ex = ifd(u32(ifd0[0x8769].at)); const dt = ex[0x9003] || ex[0x9004]; if (dt) out.date = ascii(dt); }
+    if (!out.date && ifd0[0x0132]) out.date = ascii(ifd0[0x0132]);
+    if (ifd0[0x8825]) {
+      const g = ifd(u32(ifd0[0x8825].at));
+      if (g[2] && g[4]) {
+        let lat = dms(g[2]), lng = dms(g[4]);
+        if (g[1] && String.fromCharCode(v.getUint8(start + g[1].at)) === 'S') lat = -lat;
+        if (g[3] && String.fromCharCode(v.getUint8(start + g[3].at)) === 'W') lng = -lng;
+        if (isFinite(lat) && isFinite(lng) && !(lat === 0 && lng === 0)) { out.lat = lat; out.lng = lng; }
+      }
+    }
+  } catch { /* unreadable EXIF: ignore */ }
+  if (out.date && /^\d{4}:\d{2}:\d{2}/.test(out.date)) out.date = out.date.slice(0, 10).replace(/:/g, '-'); else delete out.date;
+  return out;
+}
+async function shrink(bmp, max, quality) {
+  const r = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(bmp.width * r)); c.height = Math.max(1, Math.round(bmp.height * r));
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise(res => c.toBlob(res, 'image/jpeg', quality));
+}
+const blobToDataUrl = b => new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(b); });
+// Where to put a photo with no GPS: the place you were staying that day, or where you are now
+function placeForDate(date) {
+  const s = state.items.find(i => i.kind === 'stay' && i.start <= date && date < i.end && hasLoc(i.location));
+  if (s) return { lat: s.location.lat, lng: s.location.lng, source: `at ${itemTitle(s)} (no location in the photo)` };
+  if (here && date === todayStr()) return { lat: here.lat, lng: here.lng, source: 'where you were when adding it' };
+  return null;
+}
+async function addPhotos(files) {
+  const res = { gps: 0, guessed: 0, none: 0, failed: 0 };
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch { /* optional */ }
+  let n = 0;
+  for (const file of files) {
+    setLive(`Adding photo ${++n} of ${files.length}…`);
+    try {
+      const ex = readExif(await file.arrayBuffer());
+      const bmp = await createImageBitmap(file);
+      const full = await shrink(bmp, 1600, 0.82), thumb = await blobToDataUrl(await shrink(bmp, 160, 0.7));
+      const fileDate = file.lastModified ? toStr(new Date(Date.UTC(new Date(file.lastModified).getFullYear(), new Date(file.lastModified).getMonth(), new Date(file.lastModified).getDate()))) : todayStr();
+      const date = ex.date || fileDate;
+      let place = hasLoc(ex) ? { lat: ex.lat, lng: ex.lng, source: 'where the photo was taken' } : placeForDate(date);
+      res[place ? (hasLoc(ex) ? 'gps' : 'guessed') : 'none']++;
+      const meta = { id: uid() + uid(), thumb, date, addedAt: Date.now(), lat: place ? place.lat : null, lng: place ? place.lng : null, source: place ? place.source : 'no location' };
+      await PhotoDB.put(meta, full);
+      localPhotos.push(meta);
+    } catch { res.failed++; }
+  }
+  const parts = [];
+  if (res.gps) parts.push(`${res.gps} placed where taken`);
+  if (res.guessed) parts.push(`${res.guessed} placed at that day's stay`);
+  if (res.none) parts.push(`${res.none} without a place (in the Photos tab only)`);
+  if (res.failed) parts.push(`${res.failed} could not be read (format not supported by this browser)`);
+  setLive(`📷 ${parts.join(' · ') || 'No photo added'}`);
+  render();
+}
+async function loadLocalPhotos() {
+  try { localPhotos = await PhotoDB.all(); } catch { localPhotos = []; }
+  render();
+}
+
+// --- Follow me (only while the page is open)
+const track = () => lsGet(TRACK_KEY, []);
+function setLive(msg) { liveStatus = msg; const el = $('#liveStatus'); if (el) el.textContent = msg; }
+function startFollow() {
+  if (!navigator.geolocation) { setLive('This browser cannot share your position.'); return; }
+  lsSet(FOLLOW_KEY, true);
+  setLive('📍 Looking for your position…');
+  watchId = navigator.geolocation.watchPosition(onPosition, err => {
+    setLive(err.code === 1 ? '📍 Position blocked: allow location for this site in your browser settings.' : '📍 Position not available right now.');
+  }, { enableHighAccuracy: true, maximumAge: 30000, timeout: 60000 });
+  renderMapToolbar();
+}
+function stopFollow() {
+  if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+  watchId = null; lsSet(FOLLOW_KEY, false); setLive(''); renderMapToolbar(); renderMap(false);
+}
+function onPosition(p) {
+  here = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() };
+  const pts = track(), last = pts[pts.length - 1];
+  if (!last || km(last, here) > 0.2 || here.t - last.t > 15 * 60000) { pts.push({ lat: here.lat, lng: here.lng, t: here.t }); lsSet(TRACK_KEY, pts.slice(-5000)); }
+  setLive(`📍 Following you · updated ${new Date(here.t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`);
+  if (map) { renderMap(false); if (activeTab === 'map') map.setView([here.lat, here.lng], Math.max(map.getZoom(), 13)); }
+}
+function ensureMapToolbar() {
+  if (!$('#mapToolbar')) $('#map').insertAdjacentHTML('beforebegin', '<div id="mapToolbar" class="map-toolbar"></div>');
+  if (!$('#photoInput')) document.body.insertAdjacentHTML('beforeend', '<input type="file" id="photoInput" accept="image/*" multiple hidden>');
+}
+function renderMapToolbar() {
+  ensureMapToolbar();
+  const n = track().length;
+  $('#mapToolbar').innerHTML = `
+    ${watchId === null ? '<button class="btn small primary" data-action="follow">📍 Follow me</button>' : '<button class="btn small" data-action="stop-follow">⏹ Stop following</button>'}
+    <button class="btn small" data-action="add-photos">📷 Add photos</button>
+    ${n ? `<button class="btn small ghost" data-action="clear-track">🧹 Clear my path (${n} points)</button>` : ''}
+    <span id="liveStatus" class="muted" style="font-size:12px">${esc(liveStatus)}</span>`;
+}
+// Drawn on the map on top of the plan
+function drawLiveLayers() {
+  const pts = track();
+  if (pts.length > 1) L.polyline(pts.map(p => [p.lat, p.lng]), { color: '#2563eb', weight: 3, opacity: .7 }).bindTooltip('Your path').addTo(mapLayer);
+  localPhotos.filter(ph => hasLoc(ph)).forEach(ph => {
+    const icon = L.divIcon({ className: 'pin', html: `<img class="photo-pin" src="${esc(ph.thumb)}" alt="">`, iconSize: [40, 40], iconAnchor: [20, 20] });
+    L.marker([ph.lat, ph.lng], { icon, zIndexOffset: 1000 }).bindPopup(`<img src="${esc(ph.thumb)}" style="width:160px;border-radius:8px;display:block" alt=""><div style="margin-top:6px">${fmtDate(ph.date, { day: 'numeric', month: 'long', year: 'numeric' })}<br><span class="muted">📍 ${esc(ph.source)}</span></div><div style="margin-top:6px"><button class="btn small" data-photo="${esc(ph.id)}">View</button></div>`).addTo(mapLayer);
+  });
+  if (here) {
+    L.circle([here.lat, here.lng], { radius: Math.min(here.acc || 50, 2000), color: '#2563eb', weight: 1, fillOpacity: .12 }).addTo(mapLayer);
+    L.circleMarker([here.lat, here.lng], { radius: 8, color: '#fff', weight: 3, fillColor: '#2563eb', fillOpacity: 1 }).bindTooltip('You are here').addTo(mapLayer);
+  }
+}
+async function openPhoto(id) {
+  const ph = localPhotos.find(p => p.id === id); if (!ph) return;
+  let src = ph.thumb;
+  try { const b = await PhotoDB.blob(id); if (b) src = URL.createObjectURL(b); } catch { /* fall back to thumbnail */ }
+  form.innerHTML = `
+    <header class="m-head"><h2>📷 ${fmtDate(ph.date, { day: 'numeric', month: 'long', year: 'numeric' })}</h2><button type="button" class="x" data-close>✕</button></header>
+    <div class="m-body"><img src="${esc(src)}" alt="" style="width:100%;border-radius:10px;display:block"><p class="muted">📍 ${esc(ph.source)}</p></div>
+    <footer class="m-foot"><button type="button" class="btn danger" data-del-photo="${esc(ph.id)}">Delete photo</button><span class="spacer"></span><button type="button" class="btn ghost" data-close>Close</button></footer>`;
+  form.dataset.mode = 'photo';
+  modal.showModal();
+}
+function localGalleryHtml() {
+  const list = [...localPhotos].sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.addedAt - a.addedAt);
+  return `
+    <div class="search-row" style="justify-content:space-between;margin-bottom:10px">
+      <h3 class="section-title" style="margin:0">📱 Photos on this phone (${list.length})</h3>
+      <button class="btn small primary" data-action="add-photos">📷 Add photos</button>
+    </div>
+    ${list.length ? `<div class="gallery">${list.map(ph => `<button class="thumb" data-photo="${esc(ph.id)}" title="${esc(fmtDate(ph.date))}"><img src="${esc(ph.thumb)}" alt="">${hasLoc(ph) ? '' : '<span class="noloc">no place</span>'}</button>`).join('')}</div>`
+      : '<p class="muted">Add photos from this phone: they appear on the map where they were taken.</p>'}
+    <p class="muted" style="font-size:12px">Saved on this device only, not shared and not included in « Export my plan ».</p>
+    <h3 class="section-title">🔗 Shared albums</h3>`;
+}
+
 /* ============ Events ============ */
 let activeTab = 'calendar';
 function switchTab(tab) {
@@ -1247,6 +1442,18 @@ document.addEventListener('click', e => {
     return;
   }
 
+  const photoBtn = t.closest('[data-photo]');
+  if (photoBtn) { openPhoto(photoBtn.dataset.photo); return; }
+  const delPhoto = t.closest('[data-del-photo]');
+  if (delPhoto) {
+    if (confirm('Delete this photo from this phone?')) {
+      PhotoDB.del(delPhoto.dataset.delPhoto).catch(() => {});
+      localPhotos = localPhotos.filter(p => p.id !== delPhoto.dataset.delPhoto);
+      modal.close(); render();
+    }
+    return;
+  }
+
   const action = t.closest('[data-action]');
   if (action) { handleAction(action.dataset.action); return; }
 
@@ -1255,6 +1462,10 @@ document.addEventListener('click', e => {
 });
 
 function handleAction(a) {
+  if (a === 'follow') startFollow();
+  if (a === 'stop-follow') stopFollow();
+  if (a === 'add-photos') { ensureMapToolbar(); $('#photoInput').click(); }
+  if (a === 'clear-track' && confirm('Clear the path recorded on this phone?')) { lsSet(TRACK_KEY, []); renderMap(false); }
   if (a === 'keep-sample') { state.sample = false; save(); }
   if (a === 'start-empty') {
     if (!state.items.length || confirm('Remove everything and start from a blank trip?')) {
@@ -1306,4 +1517,9 @@ form.addEventListener('input', e => {
 $('#menuBtn').addEventListener('click', openMenu);
 modal.addEventListener('click', e => { if (e.target === modal) modal.close(); });
 
+document.addEventListener('change', e => {
+  if (e.target.id === 'photoInput' && e.target.files.length) { addPhotos([...e.target.files]); e.target.value = ''; }
+});
 render();
+loadLocalPhotos();
+if (lsGet(FOLLOW_KEY, false)) startFollow();
