@@ -60,8 +60,8 @@ function sampleState() {
   const items = [
     { id: 'plan-stay-salvador', kind: 'stay', name: 'Salvador', location: p.salvador, start: '2027-01-30', end: '2027-02-06', status: 'idea', notes: 'No accommodation booked yet.' },
     { id: 'plan-stay-recife', kind: 'stay', name: 'Recife', location: p.recife, start: '2027-02-06', end: '2027-02-09', status: 'idea', notes: 'No accommodation booked yet.' },
-    { id: 'gm-flight-bru-ssa', kind: 'flight', from: p.bru, to: p.ssa, stops: [{ place: p.mad, arrDate: '2027-01-30', arrTime: '13:15', depDate: '2027-01-30', depTime: '16:40' }], date: '2027-01-30', time: '10:45', arrDate: '2027-01-30', arrTime: '21:45', status: 'booked' },
-    { id: 'gm-flight-ssa-rec', kind: 'flight', from: p.ssa, to: p.rec, stops: [], date: '2027-02-06', time: '19:35', arrDate: '2027-02-06', arrTime: '20:50', status: 'booked' },
+    { id: 'gm-flight-bru-ssa', kind: 'flight', owner: 'Camille', from: p.bru, to: p.ssa, stops: [{ place: p.mad, arrDate: '2027-01-30', arrTime: '13:15', depDate: '2027-01-30', depTime: '16:40' }], date: '2027-01-30', time: '10:45', arrDate: '2027-01-30', arrTime: '21:45', status: 'booked' },
+    { id: 'gm-flight-ssa-rec', kind: 'flight', owner: 'Camille, Justine', from: p.ssa, to: p.rec, stops: [], date: '2027-02-06', time: '19:35', arrDate: '2027-02-06', arrTime: '20:50', status: 'booked' },
     { id: 'gm-stay-marmore', kind: 'stay', name: 'Pipa – Casa de Marmore', location: p.pipa, start: '2027-02-09', end: '2027-03-12', status: 'booked', platform: 'airbnb' },
     { id: 'gm-stay-centro', kind: 'stay', name: 'Pipa – centro', location: p.pipa, start: '2027-02-09', end: '2027-03-12', status: 'booked', platform: 'airbnb' },
   ];
@@ -79,6 +79,9 @@ function load() {
   } catch { /* storage unavailable: fall back to example */ }
   return sampleState();
 }
+// Who is on the booked flights (from the booking emails). Only fills an empty "Who", never overwrites.
+const KNOWN_OWNERS = { 'gm-flight-bru-ssa': 'Camille', 'gm-flight-ssa-rec': 'Camille, Justine' };
+state.items.forEach(i => { if (KNOWN_OWNERS[i.id] && !i.owner) i.owner = KNOWN_OWNERS[i.id]; });
 function save() {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* ignore */ }
   render();
